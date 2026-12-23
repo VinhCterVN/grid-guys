@@ -1,5 +1,5 @@
 {
     "name": "GridGuys",
-    "references": ["UnityEngine.UI"],
+    "references": ["UnityEngine.UI", "Unity.TextMeshPro"],
     "autoReferenced": true
 }

@@ -6,6 +6,13 @@ using UnityEngine.UI;
 public class PaletteTint : MonoBehaviour
 {
     [SerializeField] PaletteColor color;
+    [Tooltip("Leave empty to follow the level's colours.")]
+    [SerializeField] PaletteAsset palette;
+
+    public PaletteColor Slot
+    {
+        set { color = value; Apply(); }
+    }
 
     void OnEnable()
     {
@@ -20,7 +27,7 @@ public class PaletteTint : MonoBehaviour
     void Apply()
     {
         var graphic = GetComponent<Graphic>();
-        Color c = Palette.Current[color];
+        Color c = (palette ? palette.palette : Palette.Current)[color];
         c.a = graphic.color.a;
         graphic.color = c;
     }

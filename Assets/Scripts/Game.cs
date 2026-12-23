@@ -1,6 +1,6 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 // Switches between the screens in the scene. Restarting reloads the scene, so a level always starts clean.
 public class Game : MonoBehaviour
@@ -13,7 +13,7 @@ public class Game : MonoBehaviour
     [SerializeField] GameObject hud;
     [SerializeField] GameObject pause;
     [SerializeField] GameObject win;
-    [SerializeField] Text nextLabel;
+    [SerializeField] TMP_Text nextLabel;
 
     static int current;
     static bool playing;   // false: start on the home screen

@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Linq;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
@@ -78,6 +80,40 @@ public class GameTests
         yield return Click("Pause");
         yield return Click("Go home");
         Assert.IsTrue(Screen("Home"));
+    }
+
+    [UnityTest]
+    public IEnumerator MenuMarkerJumpsToTheTouchedItem()
+    {
+        yield return Click("Play");
+        yield return Click("Pause");
+        Transform menu = GameObject.Find("UI/Pause menu/Safe area/Menu").transform;
+        Transform marker = menu.Find("Marker");
+        Assert.AreEqual(menu.Find("Resume").position.y, marker.position.y, 1);
+
+        EventSystem.current.SetSelectedGameObject(menu.Find("Restart").gameObject);   // what a finger landing on it does
+        yield return new WaitForSeconds(1);
+        Assert.AreEqual(menu.Find("Restart").position.y, marker.position.y, 1);
+        Assert.AreEqual(1, menu.GetComponentInParent<CanvasGroup>().alpha, 0.01f);
+    }
+
+    [UnityTest]
+    public IEnumerator TitleLettersPopInOneByOne()
+    {
+        var title = GameObject.Find("UI/Home/Safe area/Title guys").GetComponent<TMP_Text>();
+        title.gameObject.SetActive(false);
+        title.gameObject.SetActive(true);
+        yield return null;
+        Assert.Less(Height(title, 3), 1, "the last letter should still be hidden");
+        yield return new WaitForSeconds(2);
+        for (int i = 0; i < 4; i++) Assert.Greater(Height(title, i), 50);
+    }
+
+    static float Height(TMP_Text text, int letter)
+    {
+        int first = text.textInfo.characterInfo[letter].vertexIndex;
+        Vector3[] corners = text.textInfo.meshInfo[0].vertices;
+        return Vector3.Distance(corners[first], corners[first + 1]);
     }
 
     IEnumerator PlayMap(string map)
