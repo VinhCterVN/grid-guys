@@ -1,0 +1,6 @@
+{
+    "name": "GridGuys.Editor",
+    "references": ["GridGuys"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": true
+}

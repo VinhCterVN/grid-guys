@@ -13,7 +13,7 @@
 
 **Screens:** home, pause (resume, restart, home), level complete.
 
-**Approaches:** meshes made in code (chosen: sinking, depth and recolouring come for free) or flat sprites (simpler art, but sinking and overlap need masks and manual sorting). No 3D plugin is needed.
+**Approaches:** 3D meshes (chosen: sinking, depth and recolouring come for free; first made in code, now saved as assets and prefabs) or flat sprites (simpler art, but sinking and overlap need masks and manual sorting). No 3D plugin is needed.
 
 **Check:** an editor menu item proves every level can be solved.
 

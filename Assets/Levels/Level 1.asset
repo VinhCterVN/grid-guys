@@ -17,28 +17,28 @@ MonoBehaviour:
     . # # #\n . B . # #\n. . C . # .\n . . . . b\n. . . W . .\n . . . . .\n. . .
     . . .\n . # . . .\n. # # . . .\n . # . c .\n. . . . . ."
   props:
-  - kind: 0
+  - prefab: {fileID: 5892943647933276455, guid: c4fb536095670fd4099142eed1155b96, type: 3}
     cell: {x: -7.7, y: 9.6}
     angle: 0
-  - kind: 1
+  - prefab: {fileID: 7854613621378830338, guid: 82ea20b7fe9ddf4499c70bf81e256ae2, type: 3}
     cell: {x: -7.6, y: 11}
     angle: 0
-  - kind: 2
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
     cell: {x: -6, y: 10.4}
     angle: 0
-  - kind: 0
+  - prefab: {fileID: 5892943647933276455, guid: c4fb536095670fd4099142eed1155b96, type: 3}
     cell: {x: -0.4, y: 9}
     angle: 90
-  - kind: 1
+  - prefab: {fileID: 7854613621378830338, guid: 82ea20b7fe9ddf4499c70bf81e256ae2, type: 3}
     cell: {x: -1.9, y: 9.1}
     angle: 90
-  - kind: 3
+  - prefab: {fileID: 7285254529507844289, guid: 5515ae59d3cdddf40a93350a0b740ade, type: 3}
     cell: {x: -2.9, y: 8.3}
     angle: 0
-  - kind: 2
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
     cell: {x: 0.3, y: 2.4}
     angle: 0
-  - kind: 3
+  - prefab: {fileID: 7285254529507844289, guid: 5515ae59d3cdddf40a93350a0b740ade, type: 3}
     cell: {x: 0.7, y: 3.1}
     angle: 0
   palette:

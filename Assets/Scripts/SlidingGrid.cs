@@ -2,19 +2,16 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Setup: new 2D project -> empty GameObject -> add this component -> Play -> drag tiles.
+// Dragging and settling lines of tiles. Whoever extends this fills `tiles` and `walls`.
 // Uses the old Input Manager (Player Settings > Active Input Handling = Old or Both).
-public class SlidingGrid : MonoBehaviour
+public abstract class SlidingGrid : MonoBehaviour
 {
-    // '.' = tile, 'P' = player tile, '#' = wall (slides go around it), '_' or outside = grid edge (slides wrap there).
-    [TextArea(5, 12)] public string map = SlidePath.VideoLevel;
     public float momentum = 0.12f;   // seconds of flick speed added on release
     public float settleTime = 0.08f;
 
     protected readonly Dictionary<Vector2Int, Transform> tiles = new Dictionary<Vector2Int, Transform>();
     protected readonly HashSet<Vector2Int> walls = new HashSet<Vector2Int>();
-    Transform ghost;
-    Sprite square;
+    Transform ghost, ghostOf;        // copy of the tile that is leaving at one end, entering at the other
 
     List<Vector2Int> path;           // cells that move together; null until the drag direction is known
     bool closed, dragging, settling;
@@ -23,87 +20,36 @@ public class SlidingGrid : MonoBehaviour
     Vector2Int startCell;
     Vector2 pressPos, lastPos;
 
-    protected virtual void Start()
-    {
-        var tex = Texture2D.whiteTexture;
-        square = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), Vector2.one * 0.5f, tex.width);
-
-        string[] rows = map.Replace("\r", "").Split('\n');
-        int width = 0, number = 1;
-        for (int r = 0; r < rows.Length; r++)
-        {
-            width = Mathf.Max(width, rows[r].Length);
-            for (int x = 0; x < rows[r].Length; x++)
-            {
-                if (rows[r][x] == SlidePath.Edge) continue;
-                var cell = new Vector2Int(x, rows.Length - 1 - r);
-                if (rows[r][x] == SlidePath.Wall)
-                {
-                    walls.Add(cell);
-                    MakeTile("", new Color(0.35f, 0.3f, 0.4f), (Vector2)cell);
-                    continue;
-                }
-                bool player = rows[r][x] == 'P';
-                var color = player ? new Color(1f, 0.6f, 0.2f) : Color.HSVToRGB(number * 0.03f % 1f, 0.35f, 0.85f);
-                tiles[cell] = MakeTile(player ? "P" : number.ToString(), color, (Vector2)cell);
-                number++;
-            }
-        }
-
-        var cam = Camera.main;
-        cam.orthographic = true;
-        cam.transform.position = new Vector3((width - 1) / 2f, (rows.Length - 1) / 2f, -10);
-        cam.orthographicSize = Mathf.Max(rows.Length, width / cam.aspect) / 2f + 0.5f;
-    }
-
-    Transform MakeTile(string label, Color color, Vector2 position)
-    {
-        var tile = new GameObject("Tile " + label).transform;
-        tile.SetParent(transform, false);
-        tile.position = position;
-
-        var body = new GameObject("Body").AddComponent<SpriteRenderer>();
-        body.sprite = square;
-        body.color = color;
-        body.transform.SetParent(tile, false);
-        body.transform.localScale = Vector3.one * 0.92f;
-
-        var text = new GameObject("Label").AddComponent<TextMesh>();
-        text.text = label;
-        text.color = Color.black;
-        text.anchor = TextAnchor.MiddleCenter;
-        text.fontSize = 48;
-        text.characterSize = 0.08f;
-        text.transform.SetParent(tile, false);
-        text.GetComponent<MeshRenderer>().sortingOrder = 1;
-        return tile;
-    }
-
     void Update()
     {
         if (settling) { Settle(); return; }
 
         Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
         Vector2 pointer = ray.GetPoint(-ray.origin.z / ray.direction.z);   // where the finger meets the floor
-        if (Input.GetMouseButtonDown(0) && tiles.ContainsKey(Vector2Int.RoundToInt(pointer)))
-        {
-            dragging = true;
-            startCell = Vector2Int.RoundToInt(pointer);
-            pressPos = lastPos = pointer;
-        }
+        if (Input.GetMouseButtonDown(0)) Press(pointer);
         if (!dragging) return;
-
-        if (path == null) TryStartPath(pointer);
-        if (path != null)
-        {
-            float moved = SlidePath.Project(path, closed, held + offset, pointer - lastPos);
-            offset += moved;
-            velocity = Mathf.Lerp(velocity, moved / Mathf.Max(Time.deltaTime, 0.0001f), 0.3f);
-            Draw();
-            lastPos = pointer;
-        }
-
+        Drag(pointer);
         if (!Input.GetMouseButton(0)) Release();
+    }
+
+    // Pointer positions are on the floor, in cells.
+    public void Press(Vector2 pointer)
+    {
+        if (settling || !tiles.ContainsKey(Vector2Int.RoundToInt(pointer))) return;
+        dragging = true;
+        startCell = Vector2Int.RoundToInt(pointer);
+        pressPos = lastPos = pointer;
+    }
+
+    public void Drag(Vector2 pointer)
+    {
+        if (path == null) TryStartPath(pointer);
+        if (path == null) return;
+        float moved = SlidePath.Project(path, closed, held + offset, pointer - lastPos);
+        offset += moved;
+        velocity = Mathf.Lerp(velocity, moved / Mathf.Max(Time.deltaTime, 0.0001f), 0.3f);
+        Draw();
+        lastPos = pointer;
     }
 
     // Pausing in the middle of a drag must not leave the tiles between cells.
@@ -112,7 +58,7 @@ public class SlidingGrid : MonoBehaviour
         if (dragging) Release();
     }
 
-    void Release()
+    public void Release()
     {
         dragging = false;
         if (path == null) return;
@@ -159,11 +105,11 @@ public class SlidingGrid : MonoBehaviour
             tile.position = path[n - 1] + (Vector2)(path[n - 1] - path[n - 2]) * f;
             tile.localScale = Vector3.one * (1 - f);
             if (f < 0.001f) continue;
-            if (ghost == null || ghost.name != tile.name + " ghost")
+            if (ghost == null || ghostOf != tile)
             {
                 if (ghost != null) Destroy(ghost.gameObject);
                 ghost = Instantiate(tile, transform);
-                ghost.name = tile.name + " ghost";
+                ghostOf = tile;
             }
             ghost.position = path[0] - (Vector2)(path[1] - path[0]) * (1 - f);
             ghost.localScale = Vector3.one * f;

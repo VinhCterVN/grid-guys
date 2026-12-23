@@ -3,8 +3,8 @@ Shader "Grid Guys/Grain"
 {
     Properties
     {
-        _Light ("Light", Color) = (1,1,1,1)
-        _Dark ("Dark", Color) = (0,0,0,1)
+        [Enum(PaletteColor)] _Light ("Light", Float) = 5
+        [Enum(PaletteColor)] _Dark ("Dark", Float) = 4
         _Speck ("Grain everywhere", Range(0,1)) = 0.05
         _Depth ("Grain from the mesh (top to bottom)", Range(0,1)) = 0
         _Side ("Grain on faces turned from the light", Range(0,1)) = 0
@@ -30,7 +30,8 @@ Shader "Grid Guys/Grain"
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
 
-            fixed4 _Light, _Dark;
+            float4 _Palette[8];   // the level's colours, in the order of PaletteColor
+            float _Light, _Dark;
             half _Speck, _Depth, _Side, _Clip;
             float4 _BoardFrame;   // half width, half height, seen from the camera
 
@@ -47,6 +48,8 @@ Shader "Grid Guys/Grain"
                 float4 pos : SV_POSITION;
                 float3 view : TEXCOORD0;   // xy seen from the camera, z = depth under the floor
                 half dark : TEXCOORD1;
+                nointerpolation fixed4 lightColor : COLOR0;
+                nointerpolation fixed4 darkColor : COLOR1;
             };
 
             v2f vert(appdata v)
@@ -57,6 +60,8 @@ Shader "Grid Guys/Grain"
                 o.view = float3(UnityObjectToViewPos(v.vertex).xy, mul(unity_ObjectToWorld, v.vertex).z);
                 half lit = dot(UnityObjectToWorldNormal(v.normal), normalize(float3(0.1, -0.5, -0.85)));
                 o.dark = _Speck + _Depth * v.shade.x + _Side * saturate(1 - lit);
+                o.lightColor = _Palette[(int)_Light];
+                o.darkColor = _Palette[(int)_Dark];
                 return o;
             }
 
@@ -73,7 +78,7 @@ Shader "Grid Guys/Grain"
                 if (_Clip > 0.5 || i.view.z > 0.001) clip(_BoardFrame.xy - abs(i.view.xy));
                 // About 540 grains across the screen, whatever its resolution.
                 float grain = max(1, round(_ScreenParams.x / 540));
-                return Noise(floor(i.pos.xy / grain)) < i.dark ? _Dark : _Light;
+                return Noise(floor(i.pos.xy / grain)) < i.dark ? i.darkColor : i.lightColor;
             }
             ENDCG
         }
