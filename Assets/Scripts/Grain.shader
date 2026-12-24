@@ -13,6 +13,8 @@ Shader "Grid Guys/Grain"
         [Enum(UnityEngine.Rendering.StencilOp)] _StencilPass ("Hole write", Float) = 0
         _ColorMask ("Color mask", Float) = 15
         [Toggle] _ZWrite ("Z write", Float) = 1
+        _HeldTint ("Main colour in a sliding tile", Range(0,1)) = 0.19
+        [HideInInspector] _Slide ("Set by SlidingGrid: roundness, held", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -32,7 +34,10 @@ Shader "Grid Guys/Grain"
 
             float4 _Palette[8];   // the level's colours, in the order of PaletteColor
             float _Light, _Dark;
-            half _Speck, _Depth, _Side, _Clip;
+            half _Speck, _Depth, _Side, _Clip, _HeldTint;
+            UNITY_INSTANCING_BUFFER_START(Props)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _Slide)
+            UNITY_INSTANCING_BUFFER_END(Props)
             float4 _BoardFrame;   // half width, half height, seen from the camera
 
             struct appdata
@@ -40,6 +45,7 @@ Shader "Grid Guys/Grain"
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
                 float2 shade : TEXCOORD0;
+                float2 round : TEXCOORD1;   // where this corner goes when the tile is a circle
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -56,12 +62,15 @@ Shader "Grid Guys/Grain"
             {
                 v2f o;
                 UNITY_SETUP_INSTANCE_ID(v);
+                float4 slide = UNITY_ACCESS_INSTANCED_PROP(Props, _Slide);
+                v.vertex.xy = lerp(v.vertex.xy, v.round, slide.x);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.view = float3(UnityObjectToViewPos(v.vertex).xy, mul(unity_ObjectToWorld, v.vertex).z);
                 half lit = dot(UnityObjectToWorldNormal(v.normal), normalize(float3(0.1, -0.5, -0.85)));
                 o.dark = _Speck + _Depth * v.shade.x + _Side * saturate(1 - lit);
-                o.lightColor = _Palette[(int)_Light];
-                o.darkColor = _Palette[(int)_Dark];
+                // Palette 0 is Background, 6 is Main.
+                o.lightColor = lerp(_Palette[(int)_Light], lerp(_Palette[0], _Palette[6], _HeldTint), slide.y);
+                o.darkColor = lerp(_Palette[(int)_Dark], lerp(_Palette[0], _Palette[6], _HeldTint * 2), slide.y);
                 return o;
             }
 

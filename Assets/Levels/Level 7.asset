@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edfeae80e836c5b4785ffc99448bdce4, type: 3}
+  m_Name: Level 7
+  m_EditorClassIdentifier: 
+  map: ". . . . . #\n . . n . #\n# . o . B .\n # . . . .\n# # . . . .\n # # . . #\n#
+    # # l # #\n # # . @ #\n# . . . . .\n . . . . .\n. . # . . .\n . # # . .\n. .
+    # . . .\n * . . . #\n# . . . # #\n # # ^ # #\n# # . . # #\n # . . . .\n. b .
+    . K .\n . . # . .\n. . . # . ."
+  props:
+  - prefab: {fileID: 5892943647933276455, guid: c4fb536095670fd4099142eed1155b96, type: 3}
+    cell: {x: -6.2999997, y: 8.099999}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -2.5, y: 11.5}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -2.5, y: 6.5}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -1.4999996, y: 2.2999997}
+    angle: 0
+  - prefab: {fileID: 244119687067654385, guid: 1672d23348c37374f978547e8bc690e8, type: 3}
+    cell: {x: -4.7500005, y: 14.450001}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: 2.3000002, y: 6.7}
+    angle: 0
+  palette:
+    background: {r: 0.14509805, g: 0.16862746, b: 0.32156864, a: 1}
+    grout: {r: 0.23137255, g: 0.25882354, b: 0.49803922, a: 1}
+    tile: {r: 0.41960785, g: 0.44705883, b: 0.70980394, a: 1}
+    tileGrain: {r: 0.32941177, g: 0.35686275, b: 0.627451, a: 1}
+    ink: {r: 0.07058824, g: 0.08235294, b: 0.18039216, a: 1}
+    shape: {r: 1, g: 0.94509804, b: 0.8392157, a: 1}
+    main: {r: 1, g: 0.6039216, b: 0.3529412, a: 1}
+    accent: {r: 0.43529412, g: 0.8117647, b: 0.76862746, a: 1}

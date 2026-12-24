@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edfeae80e836c5b4785ffc99448bdce4, type: 3}
+  m_Name: Level 2
+  m_EditorClassIdentifier: 
+  map: ". . . # # #\n . . . # #\n. . . . # #\n . n . . .\n. o . . . .\n . . . . .\n#
+    . . . . .\n # # . . #\n# # . . # #\n # # l # #\n# . k . . #\n . . . . .\n. .
+    . . . .\n . # . . .\n. # # . @ .\n . # . . .\n. . . . . .\n . . . . #\n. . .
+    . # #"
+  props:
+  - prefab: {fileID: 244119687067654385, guid: 1672d23348c37374f978547e8bc690e8, type: 3}
+    cell: {x: -3.8999996, y: 12.9}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -5, y: 12}
+    angle: 0
+  - prefab: {fileID: 5892943647933276455, guid: c4fb536095670fd4099142eed1155b96, type: 3}
+    cell: {x: -4.2000003, y: 5.6}
+    angle: 0
+  - prefab: {fileID: 7285254529507844289, guid: 5515ae59d3cdddf40a93350a0b740ade, type: 3}
+    cell: {x: -0.20000029, y: 9.4}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -0.5, y: 3.5}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: 4.7, y: 4.9000006}
+    angle: 0
+  palette:
+    background: {r: 1, g: 0.98039216, b: 0.9019608, a: 1}
+    grout: {r: 0.6862745, g: 0.64705884, b: 0.76862746, a: 1}
+    tile: {r: 0.8039216, g: 0.88235295, b: 0.8901961, a: 1}
+    tileGrain: {r: 0.7058824, g: 0.76862746, b: 0.8627451, a: 1}
+    ink: {r: 0.5568628, g: 0.25882354, b: 0.34117648, a: 1}
+    shape: {r: 1, g: 0.972549, b: 0.91764706, a: 1}
+    main: {r: 1, g: 0.5019608, b: 0.45490196, a: 1}
+    accent: {r: 0.34117648, g: 0.75686276, b: 0.9372549, a: 1}

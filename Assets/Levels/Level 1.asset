@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Level 1
   m_EditorClassIdentifier: 
   map: ". . . . . .\n . . . . .\n. # . . . .\n # # . . .\n# # # . . .\n # # # . .\n.
-    # # . . .\n . w . . .\n. . . . . .\n . . . . .\n. . . # # .\n . . # # #\n. .
+    n # . . .\n o w . . .\n. . . . . .\n . . . . .\n. . . # # .\n . . # # #\n. @
     . # # #\n . B . # #\n. . C . # .\n . . . . b\n. . . W . .\n . . . . .\n. . .
     . . .\n . # . . .\n. # # . . .\n . # . c .\n. . . . . ."
   props:

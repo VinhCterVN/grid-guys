@@ -12,18 +12,42 @@ public class Board : SlidingGrid
     [SerializeField] Transform tilePrefab;
     [SerializeField] Shape[] shapePrefabs;
     [SerializeField] Hole[] holePrefabs;
+    [SerializeField] Guy guyPrefab;
+    [SerializeField] Exit exitPrefab;
+    [SerializeField] Key keyPrefab;
+    [SerializeField] Lock lockPrefab;
+    [SerializeField] Friend friendPrefab;
+    [SerializeField] FloorButton buttonPrefab;
+    [SerializeField] Perch perchPrefab;
 
     [Header("Hierarchy")]
     [SerializeField] Transform tileRoot;
     [SerializeField] Transform holeRoot;
 
+    [Header("Look of a tile that was not there before")]
+    [SerializeField] float tileTime = 0.3f;
+    [SerializeField] AnimationCurve tileSize = new AnimationCurve(
+        new Keyframe(0, 0.6f, 3, 3), new Keyframe(0.5f, 1.06f, 0, 0), new Keyframe(1, 1, 0, 0));
+
+    public event Action Leaving;   // the guy stands on the ring and walks off alone
     public event Action Won;
+    public event Action<int> KeysChanged;   // how many the guy carries
 
     readonly Dictionary<Vector2Int, Hole> holes = new Dictionary<Vector2Int, Hole>();   // still open
+    Guy guy;
+    Exit exit;            // null in a level without a door
+    Vector2Int guyCell, ringCell, buttonCell;
+    bool shapesDone, exitShown, left;
+
+    readonly Dictionary<Vector2Int, Lock> locks = new Dictionary<Vector2Int, Lock>();       // still shut
+    readonly Dictionary<Vector2Int, Perch> perches = new Dictionary<Vector2Int, Perch>();   // still hanging
+    FloorButton button;   // null in a level where nothing hangs
+    int keys, sadFriends;
 
     public BoardView View => GetComponent<BoardView>();
     public int OpenHoles => holes.Count;
-    public bool Solved => holes.Count == 0;
+    public int Keys => keys;
+    public bool Solved => holes.Count == 0 && sadFriends == 0 && (exit == null || left);
 
     // Replaces whatever is on the board. In the editor this makes the preview that is saved with the scene.
     public void Build(LevelConfig level)
@@ -33,11 +57,35 @@ public class Board : SlidingGrid
         tiles.Clear();
         walls.Clear();
         holes.Clear();
+        locks.Clear();
+        perches.Clear();
+        guy = null;
+        exit = null;
+        button = null;
+        keys = sadFriends = 0;
+        shapesDone = exitShown = left = false;
+        Vector2Int doorCell = default;
 
         foreach (var pair in level.Cells())
         {
             Vector2Int cell = pair.Key;
-            if (pair.Value == SlidePath.Wall) { walls.Add(cell); continue; }
+            if (pair.Value == LevelConfig.Door) doorCell = cell;
+            if (pair.Value == SlidePath.Wall || pair.Value == LevelConfig.Door) { walls.Add(cell); continue; }
+            if (pair.Value == LevelConfig.Lock)
+            {
+                walls.Add(cell);
+                locks[cell] = Place(lockPrefab, cell);
+                continue;
+            }
+            if (pair.Value == LevelConfig.HungKey || pair.Value == LevelConfig.HungFriend || pair.Value == LevelConfig.HungTile)
+            {
+                walls.Add(cell);
+                perches[cell] = Place(perchPrefab, cell);
+                if (pair.Value == LevelConfig.HungKey) Spawn(keyPrefab, perches[cell].Top);
+                if (pair.Value == LevelConfig.HungFriend) Spawn(friendPrefab, perches[cell].Top);
+                if (pair.Value == LevelConfig.HungFriend) sadFriends++;
+                continue;
+            }
 
             var tile = tiles[cell] = Spawn(tilePrefab, tileRoot);
             tile.localPosition = (Vector2)cell;
@@ -45,10 +93,43 @@ public class Board : SlidingGrid
             var shape = shapePrefabs.FirstOrDefault(s => s.Symbol == pair.Value);
             if (shape != null) Spawn(shape, tile);
 
+            if (pair.Value == LevelConfig.Guy)
+            {
+                guyCell = cell;
+                guy = Spawn(guyPrefab, tile);
+            }
+            if (pair.Value == LevelConfig.Ring)
+            {
+                ringCell = cell;
+                exit = Place(exitPrefab, cell);
+            }
+            if (pair.Value == LevelConfig.Key) Spawn(keyPrefab, tile);
+            if (pair.Value == LevelConfig.Friend)
+            {
+                Spawn(friendPrefab, tile);
+                sadFriends++;
+            }
+            if (pair.Value == LevelConfig.Button)
+            {
+                buttonCell = cell;
+                button = Place(buttonPrefab, cell);
+            }
+
             var hole = holePrefabs.FirstOrDefault(h => h.Symbol == pair.Value);
-            if (hole == null) continue;
-            holes[cell] = Spawn(hole, holeRoot);
-            holes[cell].transform.localPosition = (Vector2)cell;
+            if (hole != null) holes[cell] = Place(hole, cell);
+        }
+        shapesDone = holes.Count == 0;
+
+        if (exit != null)
+        {
+            exit.transform.localRotation = Quaternion.FromToRotation(Vector3.up, (Vector2)(doorCell - ringCell));
+            // The preview in the editor shows them, the player has to earn them.
+            if (Application.isPlaying)
+            {
+                exitShown = shapesDone && sadFriends == 0;
+                exit.gameObject.SetActive(exitShown);
+                guy.gameObject.SetActive(level.HasErrands);
+            }
         }
 
         foreach (var prop in level.props)
@@ -57,6 +138,14 @@ public class Board : SlidingGrid
             t.localPosition = prop.cell;
             t.localRotation = Quaternion.Euler(0, 0, prop.angle);
         }
+    }
+
+    // On the floor, where it stays while the tiles slide.
+    T Place<T>(T prefab, Vector2Int cell) where T : Component
+    {
+        T thing = Spawn(prefab, holeRoot);
+        thing.transform.localPosition = (Vector2)cell;
+        return thing;
     }
 
     static T Spawn<T>(T prefab, Transform parent) where T : UnityEngine.Object
@@ -85,12 +174,150 @@ public class Board : SlidingGrid
             holes.Remove(cell);
             StartCoroutine(Sink(shape));
         }
+        if (GuyIsOn(buttonCell) && button != null && !button.Pressed) StartCoroutine(PressButton());
+        LookAround();
+        TryLeave();
         if (Solved) enabled = false;   // no more input
+    }
+
+    bool GuyIsOn(Vector2Int cell) =>
+        guy != null && guy.gameObject.activeSelf && tiles.TryGetValue(cell, out var tile) && guy.transform.parent == tile;
+
+    void TryLeave()
+    {
+        if (exitShown && !left && GuyIsOn(ringCell)) StartCoroutine(Leave());
+    }
+
+    // Pins above everything the guy can use from where he stands.
+    void LookAround()
+    {
+        foreach (var pair in tiles)
+        {
+            var thing = pair.Value.GetComponentInChildren<Interactable>();
+            if (thing != null) thing.SetNear(!(thing is Friend friend && !friend.Sad) && GuyIsNextTo(pair.Key));
+        }
+        foreach (var pair in locks) pair.Value.SetNear(keys > 0 && GuyIsNextTo(pair.Key));
+    }
+
+    bool GuyIsNextTo(Vector2Int cell) =>
+        GuyIsOn(cell + Vector2Int.up) || GuyIsOn(cell + Vector2Int.down) || GuyIsOn(cell + Vector2Int.left) || GuyIsOn(cell + Vector2Int.right);
+
+    // On a pin or on the thing itself.
+    public override void Tap(Vector2 pointer)
+    {
+        Vector2Int touched = Vector2Int.RoundToInt(pointer);
+        foreach (var pair in tiles.Concat(locks.Select(l => new KeyValuePair<Vector2Int, Transform>(l.Key, l.Value.transform))))
+        {
+            var thing = pair.Value.GetComponentInChildren<Interactable>();
+            if (thing == null || !thing.PinTouched(pointer)) continue;
+            touched = pair.Key;
+            break;
+        }
+
+        Interactable target = locks.TryGetValue(touched, out var shut) ? shut
+            : tiles.TryGetValue(touched, out var tile) ? tile.GetComponentInChildren<Interactable>() : null;
+        if (target == null || (target is Friend happy && !happy.Sad)) return;
+        if (!target.Near) { target.Shake(); return; }
+
+        if (target is Key key)
+        {
+            key.transform.SetParent(transform, true);   // off the tile, so it cannot be taken twice
+            StartCoroutine(key.Take());
+            SetKeys(keys + 1);
+        }
+        else if (target is Friend friend) StartCoroutine(CheerUp(friend));
+        else StartCoroutine(Open(touched, shut));
+        LookAround();
+    }
+
+    void SetKeys(int count)
+    {
+        keys = count;
+        KeysChanged?.Invoke(keys);
+    }
+
+    IEnumerator CheerUp(Friend friend)
+    {
+        sadFriends--;
+        yield return friend.CheerUp();
+        yield return ShowExit();
+    }
+
+    IEnumerator Open(Vector2Int cell, Lock shut)
+    {
+        locks.Remove(cell);
+        SetKeys(keys - 1);
+        yield return shut.Open();
+        yield return AddTile(cell, null);
+    }
+
+    IEnumerator PressButton()
+    {
+        var falling = perches.ToArray();
+        perches.Clear();
+        yield return button.Press();
+        // All together, so the last one is down when the first one is.
+        foreach (var pair in falling) StartCoroutine(BringDown(pair.Key, pair.Value));
+    }
+
+    IEnumerator BringDown(Vector2Int cell, Perch perch)
+    {
+        yield return perch.ComeDown();
+        Transform load = perch.Top.childCount > 0 ? perch.Top.GetChild(0) : null;
+        StartCoroutine(AddTile(cell, load));
+        Destroy(perch.gameObject);
+    }
+
+    // Turns a closed cell into one that slides.
+    IEnumerator AddTile(Vector2Int cell, Transform load)
+    {
+        var tile = Spawn(tilePrefab, tileRoot);
+        tile.localPosition = (Vector2)cell;
+        if (load != null) load.SetParent(tileRoot, true);   // it does not grow with the tile
+        for (float t = 0; t < 1; t += Time.deltaTime / tileTime)
+        {
+            tile.localScale = new Vector3(tileSize.Evaluate(t), tileSize.Evaluate(t), 1);
+            yield return null;
+        }
+        tile.localScale = Vector3.one;
+        if (load != null) load.SetParent(tile, true);
+        // Only now can it be dragged. A slide that is going on keeps its own path.
+        walls.Remove(cell);
+        tiles[cell] = tile;
+        LookAround();
+    }
+
+    // Once every shape has sunk and every friend is cheered up.
+    IEnumerator ShowExit()
+    {
+        if (exit == null || exit.gameObject.activeSelf || !shapesDone || sadFriends > 0) yield break;
+        exit.gameObject.SetActive(true);
+        yield return exit.Appear();
+        exitShown = true;
+        if (!Sliding) TryLeave();   // the guy may be waiting there already
     }
 
     IEnumerator Sink(Shape shape)
     {
         yield return shape.Sink();
-        if (Solved) Won?.Invoke();
+        if (holes.Count > 0 || shapesDone) yield break;   // two shapes can sink together
+        shapesDone = true;
+        if (exit == null) { Won?.Invoke(); yield break; }
+
+        yield return ShowExit();
+        if (guy.gameObject.activeSelf) yield break;
+        // Only now, because the tiles may have moved on since the level began.
+        guy.transform.SetParent(tiles[guyCell], false);
+        guy.gameObject.SetActive(true);
+        yield return guy.Appear();
+    }
+
+    IEnumerator Leave()
+    {
+        left = true;
+        Leaving?.Invoke();
+        guy.transform.SetParent(exit.transform, true);
+        yield return exit.Enter(guy);
+        Won?.Invoke();
     }
 }

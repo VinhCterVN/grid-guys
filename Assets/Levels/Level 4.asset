@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edfeae80e836c5b4785ffc99448bdce4, type: 3}
+  m_Name: Level 4
+  m_EditorClassIdentifier: 
+  map: ". . . . . .\n . . n . .\n. . o . . #\n . . . . #\n# . . . # #\n # # l # #\n#
+    . . . . #\n . . . . .\n. . # . . .\n . # # . .\n. . # . . .\n . . . . .\n# .
+    . k . #\n # # # l #\n# # . . . .\n # . . . .\n. . . # . .\n . . # # .\n. . .
+    # @ .\n k . . . .\n. . . . . ."
+  props:
+  - prefab: {fileID: 244119687067654385, guid: 1672d23348c37374f978547e8bc690e8, type: 3}
+    cell: {x: -3.35, y: 12.65}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -6.4, y: 8.4}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: -3.5, y: 7.5}
+    angle: 0
+  - prefab: {fileID: 5892943647933276455, guid: c4fb536095670fd4099142eed1155b96, type: 3}
+    cell: {x: -2.3000002, y: 4.3}
+    angle: 90
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: 1, y: 8}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: 1.4000001, y: 4.4}
+    angle: 0
+  palette:
+    background: {r: 0.9764706, g: 0.9529412, b: 0.84705883, a: 1}
+    grout: {r: 0.49803922, g: 0.627451, b: 0.41568628, a: 1}
+    tile: {r: 0.9098039, g: 0.9137255, b: 0.76862746, a: 1}
+    tileGrain: {r: 0.7529412, g: 0.79607844, b: 0.5764706, a: 1}
+    ink: {r: 0.18431373, g: 0.2901961, b: 0.22745098, a: 1}
+    shape: {r: 1, g: 0.9843137, b: 0.91764706, a: 1}
+    main: {r: 0.9098039, g: 0.3764706, b: 0.29803923, a: 1}
+    accent: {r: 0.9490196, g: 0.72156864, b: 0.29411766, a: 1}

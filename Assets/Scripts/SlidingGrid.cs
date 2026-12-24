@@ -9,12 +9,27 @@ public abstract class SlidingGrid : MonoBehaviour
     public float momentum = 0.12f;   // seconds of flick speed added on release
     public float settleTime = 0.08f;
 
+    [Header("Look while sliding")]
+    [Tooltip("How round a tile is on its way from one cell (0) to the next (1).")]
+    [SerializeField] AnimationCurve roundness = new AnimationCurve(
+        new Keyframe(0, 0, 3.4f, 3.4f), new Keyframe(0.5f, 1, 0, 0), new Keyframe(1, 0, -3.4f, -3.4f));
+    [Tooltip("Outline on the touched tile.")]
+    [SerializeField] Transform mark;
+    [Tooltip("Thick part of the outline, on the side the tile moves to.")]
+    [SerializeField] Transform markBar;
+
+    const float dragStart = 0.12f;   // cells a finger moves before it counts as a drag
+
+    static readonly int Slide = Shader.PropertyToID("_Slide");
+    MaterialPropertyBlock look;
+
     protected readonly Dictionary<Vector2Int, Transform> tiles = new Dictionary<Vector2Int, Transform>();
     protected readonly HashSet<Vector2Int> walls = new HashSet<Vector2Int>();
     Transform ghost, ghostOf;        // copy of the tile that is leaving at one end, entering at the other
 
     List<Vector2Int> path;           // cells that move together; null until the drag direction is known
     bool closed, dragging, settling;
+    bool still;                      // the finger has not moved since it landed: a tap so far
     int held;                        // index in path of the touched cell
     float offset, velocity, settleVelocity, target;
     Vector2Int startCell;
@@ -26,11 +41,21 @@ public abstract class SlidingGrid : MonoBehaviour
 
         Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
         Vector2 pointer = ray.GetPoint(-ray.origin.z / ray.direction.z);   // where the finger meets the floor
-        if (Input.GetMouseButtonDown(0)) Press(pointer);
-        if (!dragging) return;
-        Drag(pointer);
-        if (!Input.GetMouseButton(0)) Release();
+        if (Input.GetMouseButtonDown(0))
+        {
+            still = true;
+            pressPos = pointer;
+            Press(pointer);
+        }
+        if (dragging) Drag(pointer);
+        else if (Vector2.Distance(pointer, pressPos) >= dragStart) still = false;
+        if (Input.GetMouseButton(0)) return;
+        if (dragging) Release();
+        if (still) Tap(pressPos);
+        still = false;
     }
+
+    protected bool Sliding => path != null;
 
     // Pointer positions are on the floor, in cells.
     public void Press(Vector2 pointer)
@@ -39,6 +64,7 @@ public abstract class SlidingGrid : MonoBehaviour
         dragging = true;
         startCell = Vector2Int.RoundToInt(pointer);
         pressPos = lastPos = pointer;
+        ShowMark(tiles[startCell], 0);
     }
 
     public void Drag(Vector2 pointer)
@@ -49,6 +75,7 @@ public abstract class SlidingGrid : MonoBehaviour
         offset += moved;
         velocity = Mathf.Lerp(velocity, moved / Mathf.Max(Time.deltaTime, 0.0001f), 0.3f);
         Draw();
+        ShowMark(tiles[startCell], moved);
         lastPos = pointer;
     }
 
@@ -56,11 +83,13 @@ public abstract class SlidingGrid : MonoBehaviour
     void OnDisable()
     {
         if (dragging) Release();
+        still = false;
     }
 
     public void Release()
     {
         dragging = false;
+        mark.gameObject.SetActive(false);
         if (path == null) return;
         target = Mathf.Round(offset + velocity * momentum);
         settleVelocity = velocity;
@@ -71,7 +100,8 @@ public abstract class SlidingGrid : MonoBehaviour
     void TryStartPath(Vector2 pointer)
     {
         Vector2 delta = pointer - pressPos;
-        if (delta.magnitude < 0.12f) return;
+        if (delta.magnitude < dragStart) return;
+        still = false;
         Vector2Int dir = Mathf.Abs(delta.x) > Mathf.Abs(delta.y)
             ? new Vector2Int(delta.x > 0 ? 1 : -1, 0)
             : new Vector2Int(0, delta.y > 0 ? 1 : -1);
@@ -94,6 +124,7 @@ public abstract class SlidingGrid : MonoBehaviour
             int a = Mathf.Min((int)p, n - 1);
             float f = p - a;
             tile.localScale = Vector3.one;
+            Look(tile, roundness.Evaluate(f), 1);
 
             if (closed || a < n - 1)
             {
@@ -113,9 +144,30 @@ public abstract class SlidingGrid : MonoBehaviour
             }
             ghost.position = path[0] - (Vector2)(path[1] - path[0]) * (1 - f);
             ghost.localScale = Vector3.one * f;
+            Look(ghost, roundness.Evaluate(f), 1);
             ghostUsed = true;
         }
         if (!ghostUsed && ghost != null) { Destroy(ghost.gameObject); ghost = null; }
+    }
+
+    // A tile is a rounded diamond on its cell and nearly a circle between two cells.
+    void Look(Transform tile, float round, float held)
+    {
+        look ??= new MaterialPropertyBlock();
+        look.SetVector(Slide, new Vector4(round, held));
+        tile.GetComponent<Renderer>().SetPropertyBlock(look);
+    }
+
+    void ShowMark(Transform tile, float moved)
+    {
+        mark.gameObject.SetActive(true);
+        mark.position = new Vector3(tile.position.x, tile.position.y, mark.position.z);   // stays just above the tiles
+        mark.localScale = tile.localScale;
+        if (path == null) markBar.gameObject.SetActive(false);
+        if (path == null || Mathf.Abs(moved) < 0.002f) return;
+        markBar.gameObject.SetActive(true);
+        Vector2 way = SlidePath.Tangent(path, closed, held + offset) * Mathf.Sign(moved);
+        markBar.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(-way.x, way.y) * Mathf.Rad2Deg);
     }
 
     void Settle()
@@ -129,11 +181,15 @@ public abstract class SlidingGrid : MonoBehaviour
         // Only now does the grid data change: every tile moves a whole number of cells.
         int n = path.Count, shift = Mathf.RoundToInt(target);
         var old = path.ConvertAll(c => tiles[c]);
+        foreach (var tile in old) Look(tile, 0, 0);
         for (int i = 0; i < n; i++) tiles[path[SlidePath.Mod(i + shift, n)]] = old[i];
         path = null;
         settling = false;
         Settled();
     }
+
+    // The finger came and went without dragging. `pointer` is on the floor, in cells, and may be off the board.
+    public virtual void Tap(Vector2 pointer) { }
 
     // A slide has ended and every tile is on a cell.
     protected virtual void Settled() { }
@@ -252,7 +308,7 @@ public static class SlidePath
         return forward + backward;
     }
 
-    static Vector2 Tangent(List<Vector2Int> path, bool closed, float p)
+    public static Vector2 Tangent(List<Vector2Int> path, bool closed, float p)
     {
         int n = path.Count, a = Mod(Mathf.FloorToInt(p), n);
         if (!closed && a == n - 1) a = n - 2;
