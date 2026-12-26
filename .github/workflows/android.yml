@@ -1,0 +1,57 @@
+name: Android APK
+
+# Needs three repository secrets: UNITY_LICENSE (the contents of the .ulf file), UNITY_EMAIL and UNITY_PASSWORD.
+on:
+  workflow_dispatch:   # the button only shows once this file is on main
+  push:
+    branches: [feat/android-build-ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    steps:
+      - name: Check the Unity secrets
+        run: |
+          missing=0
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::Add the repository secret $name"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Make room for the Unity image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+
+      - uses: actions/cache@v5
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Android-
+
+      - uses: game-ci/unity-builder@v6
+        with:
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: GridGuys
+          versioning: None   # keep the version from the project settings
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: GridGuys-apk
+          path: build/Android/*.apk
+          if-no-files-found: error
