@@ -7,7 +7,7 @@ using UnityEngine.UI;
 // A list of text buttons. The diamond marks the chosen one and jumps to whichever is touched.
 public class Menu : MonoBehaviour
 {
-    [SerializeField] Button[] items;
+    [SerializeField] Selectable[] items;
     [SerializeField] RectTransform marker;
     [Tooltip("Optional. Fades in together with the items.")]
     [SerializeField] CanvasGroup screen;

@@ -176,6 +176,7 @@ GameObject:
   - component: {fileID: 3319774411541867414}
   - component: {fileID: 6341786330343925143}
   - component: {fileID: 763225745697567194}
+  - component: {fileID: 2911440301188398290}
   m_Layer: 0
   m_Name: Menu item
   m_TagString: Untagged
@@ -285,3 +286,15 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &2911440301188398290
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8536287908703982442}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f20b2c9073aea6a45a9d780f7a380379, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 

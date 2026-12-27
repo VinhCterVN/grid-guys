@@ -108,6 +108,7 @@ public abstract class SlidingGrid : MonoBehaviour
         path = SlidePath.Build(Kind, startCell, dir, out closed, out held);
         offset = velocity = 0;
         if (path == null) pressPos = lastPos = pointer;   // blocked that way: let the player try another direction
+        else Sounds.Play(Sound.Slide);
     }
 
     char Kind(Vector2Int cell) =>

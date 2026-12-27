@@ -15,6 +15,7 @@ public class Game : MonoBehaviour
     [SerializeField] GameObject hud;
     [SerializeField] GameObject pause;
     [SerializeField] GameObject win;
+    [SerializeField] GameObject settings;
     [SerializeField] TMP_Text nextLabel;
     [Tooltip("One for every key the guy can carry.")]
     [SerializeField] GameObject[] keySlots;
@@ -23,10 +24,12 @@ public class Game : MonoBehaviour
     [SerializeField] Graphic fade;
     [SerializeField] float fadeTime = 0.6f;
 
-    static int current;
     static bool playing;   // false: start on the home screen
+    int current;
+    GameObject settingsFrom;   // home or pause
 
     bool Last => current + 1 == levels.Length;
+    int HomeLevel => !board.Solved ? current : Last ? 0 : current + 1;
 
     void Start()
     {
@@ -34,6 +37,7 @@ public class Game : MonoBehaviour
         Application.targetFrameRate = 60;
         Input.multiTouchEnabled = false;
 
+        current = Mathf.Clamp(PlayerPrefs.GetInt("Level", 0), 0, levels.Length - 1);
         nextLabel.text = Last ? "Play again" : "Next level";
         board.Leaving += () => Show(null);   // nothing to press while the guy walks out
         board.Won += () => StartCoroutine(Win());
@@ -45,7 +49,7 @@ public class Game : MonoBehaviour
 
     void Show(GameObject screen)
     {
-        foreach (var s in new[] { home, hud, pause, win }) s.SetActive(s == screen);
+        foreach (var s in new[] { home, hud, pause, win, settings }) s.SetActive(s == screen);
         board.enabled = screen == hud && !board.Solved;
     }
 
@@ -56,6 +60,8 @@ public class Game : MonoBehaviour
 
     IEnumerator Win()
     {
+        SaveLevel(HomeLevel);
+        Sounds.Play(Sound.Win);
         Show(null);
         fade.gameObject.SetActive(true);
         yield return Fade(0, 1);
@@ -88,6 +94,7 @@ public class Game : MonoBehaviour
         if (!Input.GetKeyDown(KeyCode.Escape)) return;
         if (hud.activeSelf) Pause();
         else if (pause.activeSelf) Play();
+        else if (settings.activeSelf) CloseSettings();
     }
 
     // Called by the buttons in the scene.
@@ -95,11 +102,37 @@ public class Game : MonoBehaviour
     public void Pause() => Show(pause);
     public void Restart() => Load(current, true);
     public void Next() => Load(Last ? current : current + 1, true);
-    public void GoHome() => Load(!board.Solved ? current : Last ? 0 : current + 1, false);
+    public void GoHome() => Load(HomeLevel, false);
+
+    public void OpenSettings()
+    {
+        settingsFrom = pause.activeSelf ? pause : home;
+        Show(settings);
+    }
+
+    public void CloseSettings() => Show(settingsFrom);
+
+    public void ResetProgress()
+    {
+        PlayerPrefs.DeleteKey("Level");
+        PlayerPrefs.Save();
+        Reload(false);
+    }
 
     void Load(int level, bool play)
     {
-        current = level;
+        SaveLevel(level);
+        Reload(play);
+    }
+
+    static void SaveLevel(int level)
+    {
+        PlayerPrefs.SetInt("Level", level);
+        PlayerPrefs.Save();
+    }
+
+    void Reload(bool play)
+    {
         playing = play;
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }

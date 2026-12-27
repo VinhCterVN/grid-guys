@@ -222,6 +222,7 @@ public class Board : SlidingGrid
         if (target is Key key)
         {
             key.transform.SetParent(transform, true);   // off the tile, so it cannot be taken twice
+            Sounds.Play(Sound.Key);
             StartCoroutine(key.Take());
             SetKeys(keys + 1);
         }
@@ -238,6 +239,7 @@ public class Board : SlidingGrid
 
     IEnumerator CheerUp(Friend friend)
     {
+        Sounds.Play(Sound.Cheer);
         sadFriends--;
         yield return friend.CheerUp();
         yield return ShowExit();
@@ -245,6 +247,7 @@ public class Board : SlidingGrid
 
     IEnumerator Open(Vector2Int cell, Lock shut)
     {
+        Sounds.Play(Sound.Lock);
         locks.Remove(cell);
         SetKeys(keys - 1);
         yield return shut.Open();
@@ -253,6 +256,7 @@ public class Board : SlidingGrid
 
     IEnumerator PressButton()
     {
+        Sounds.Play(Sound.Button);
         var falling = perches.ToArray();
         perches.Clear();
         yield return button.Press();
@@ -299,6 +303,7 @@ public class Board : SlidingGrid
 
     IEnumerator Sink(Shape shape)
     {
+        Sounds.Play(Sound.Sink);
         yield return shape.Sink();
         if (holes.Count > 0 || shapesDone) yield break;   // two shapes can sink together
         shapesDone = true;
@@ -314,6 +319,7 @@ public class Board : SlidingGrid
 
     IEnumerator Leave()
     {
+        Sounds.Play(Sound.Door);
         left = true;
         Leaving?.Invoke();
         guy.transform.SetParent(exit.transform, true);

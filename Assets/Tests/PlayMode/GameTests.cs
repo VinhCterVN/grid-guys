@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -14,15 +15,219 @@ public class GameTests
     static readonly Vector2 Start = new Vector2(-1, 3), Hole = new Vector2(1, 3);   // in the small maps below
 
     Board board;
+    int? savedLevel;
+    float? savedMusic, savedEffects;
 
     [UnitySetUp]
     public IEnumerator OpenHomeScreen()
     {
+        savedLevel = PlayerPrefs.HasKey("Level") ? PlayerPrefs.GetInt("Level") : (int?)null;
+        savedMusic = PlayerPrefs.HasKey("Music volume") ? PlayerPrefs.GetFloat("Music volume") : (float?)null;
+        savedEffects = PlayerPrefs.HasKey("Sound volume") ? PlayerPrefs.GetFloat("Sound volume") : (float?)null;
+        PlayerPrefs.DeleteKey("Level");
+        PlayerPrefs.DeleteKey("Music volume");
+        PlayerPrefs.DeleteKey("Sound volume");
+
         yield return SceneManager.LoadSceneAsync("Game");
         yield return null;
-        if (Screen("Hud")) { yield return Click("Pause"); yield return Click("Go home"); }   // left open by the test before
+        if (Screen("Hud"))
+        {
+            yield return Click("Pause");
+            yield return Click("Go home");
+            PlayerPrefs.DeleteKey("Level");   // Go home saves the level it loads.
+        }
+        PlayerPrefs.Save();
         board = Object.FindObjectOfType<Board>();
     }
+
+    [UnityTearDown]
+    public IEnumerator RestorePreferences()
+    {
+        if (savedLevel.HasValue) PlayerPrefs.SetInt("Level", savedLevel.Value);
+        else PlayerPrefs.DeleteKey("Level");
+        if (savedMusic.HasValue) PlayerPrefs.SetFloat("Music volume", savedMusic.Value);
+        else PlayerPrefs.DeleteKey("Music volume");
+        if (savedEffects.HasValue) PlayerPrefs.SetFloat("Sound volume", savedEffects.Value);
+        else PlayerPrefs.DeleteKey("Sound volume");
+        PlayerPrefs.Save();
+
+        foreach (var sounds in Object.FindObjectsOfType<Sounds>()) Object.Destroy(sounds.gameObject);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator WinningIsRememberedAfterTheAppCloses()
+    {
+        Assert.AreEqual("Level 1", board.View.Level.name);
+        yield return PlayMap(". B .\n . .\n. . b\n . .\n. . .");
+        Swipe(Start, Hole);
+        yield return new WaitForSeconds(2);
+        Assert.IsTrue(Screen("Level complete"));
+
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+        Assert.AreEqual(1, PlayerPrefs.GetInt("Level", -1));
+        Assert.AreEqual("Level 2", Object.FindObjectOfType<Board>().View.Level.name);
+    }
+
+    [UnityTest]
+    public IEnumerator SavedLevelBeyondTheLastOneIsClamped()
+    {
+        PlayerPrefs.SetInt("Level", 999);
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+
+        Assert.IsTrue(Screen("Home"));
+        Assert.AreEqual("Level 8", Object.FindObjectOfType<Board>().View.Level.name);
+    }
+
+    [UnityTest]
+    public IEnumerator ResetAsksTwiceThenGoesBackToTheFirstLevel()
+    {
+        PlayerPrefs.SetInt("Level", 1);
+        Sounds.MusicVolume = 0.35f;
+        Sounds.EffectsVolume = 0.75f;
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+        Assert.AreEqual("Level 2", Object.FindObjectOfType<Board>().View.Level.name);
+
+        yield return Click("Settings");
+        yield return Click("Reset progress");
+        Assert.AreEqual("Tap again to reset", ResetLabel.text);
+        Assert.AreEqual(1, PlayerPrefs.GetInt("Level", -1));
+        yield return Click("Back");
+        yield return Click("Settings");
+        Assert.AreEqual("Reset progress", ResetLabel.text);
+        yield return Click("Reset progress");
+        Assert.AreEqual("Tap again to reset", ResetLabel.text);
+        Assert.AreEqual(1, PlayerPrefs.GetInt("Level", -1));
+
+        yield return Click("Reset progress");
+        Assert.IsFalse(PlayerPrefs.HasKey("Level"));
+        Assert.IsTrue(Screen("Home"));
+        Assert.AreEqual("Level 1", Object.FindObjectOfType<Board>().View.Level.name);
+        Assert.AreEqual(0.35f, PlayerPrefs.GetFloat("Music volume"), 0.001f);
+        Assert.AreEqual(0.75f, PlayerPrefs.GetFloat("Sound volume"), 0.001f);
+    }
+
+    [UnityTest]
+    public IEnumerator SettingsReturnToWhereTheyWereOpened()
+    {
+        yield return Click("Settings");
+        Assert.IsTrue(Screen("Settings"));
+        Assert.IsFalse(board.enabled);
+        yield return Click("Back");
+        Assert.IsTrue(Screen("Home"));
+
+        yield return Click("Play");
+        yield return Click("Pause");
+        yield return Click("Settings");
+        Assert.IsTrue(Screen("Settings"));
+        Assert.IsFalse(board.enabled);
+        yield return Click("Back");
+        Assert.IsTrue(Screen("Pause menu"));
+        Assert.IsFalse(board.enabled);
+        yield return Click("Resume");
+        Assert.IsTrue(Screen("Hud"));
+        Assert.IsTrue(board.enabled);
+    }
+
+    [UnityTest]
+    public IEnumerator VolumesAreAppliedAndKept()
+    {
+        var sounds = Object.FindObjectsOfType<Sounds>().Single();
+        var music = SoundField<AudioSource>(sounds, "music");
+        var effects = SoundField<AudioSource>(sounds, "effects");
+        yield return Click("Settings");
+        var musicSlider = SettingsItem("Music").GetComponent<Slider>();
+        var effectsSlider = SettingsItem("Sounds").GetComponent<Slider>();
+        Assert.AreEqual(0.6f, musicSlider.value, 0.001f);
+        Assert.AreEqual(1f, effectsSlider.value, 0.001f);
+        Assert.AreEqual(0.6f, music.volume, 0.001f);
+        Assert.AreEqual(1f, effects.volume, 0.001f);
+
+        musicSlider.value = 0.25f;
+        effectsSlider.value = 0.4f;
+        Assert.AreEqual(0.25f, music.volume, 0.001f);
+        Assert.AreEqual(0.4f, effects.volume, 0.001f);
+        yield return Click("Back");
+        Object.Destroy(sounds.gameObject);   // closing the app ends it, loading the scene alone does not
+        yield return null;
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+        sounds = Object.FindObjectsOfType<Sounds>().Single();
+        Assert.AreEqual(0.25f, SoundField<AudioSource>(sounds, "music").volume, 0.001f);
+        Assert.AreEqual(0.4f, SoundField<AudioSource>(sounds, "effects").volume, 0.001f);
+        yield return Click("Settings");
+        Assert.AreEqual(0.25f, SettingsItem("Music").GetComponent<Slider>().value, 0.001f);
+        Assert.AreEqual(0.4f, SettingsItem("Sounds").GetComponent<Slider>().value, 0.001f);
+    }
+
+    [UnityTest]
+    public IEnumerator MusicPlaysOnWhenTheSceneReloads()
+    {
+        var sounds = Object.FindObjectsOfType<Sounds>().Single();
+        var music = SoundField<AudioSource>(sounds, "music");
+        Assert.IsTrue(music.isPlaying);
+        Assert.IsTrue(music.loop);
+        yield return new WaitForSeconds(1);
+        float played = music.time;
+        Assert.Greater(played, 0.5f);
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+
+        Assert.AreSame(sounds, Object.FindObjectsOfType<Sounds>().Single());
+        Assert.GreaterOrEqual(music.time, played, "it should not start over");
+        Assert.IsTrue(music.isPlaying);
+        Assert.IsTrue(music.loop);
+    }
+
+    [UnityTest]
+    public IEnumerator EverySoundHasAClip()
+    {
+        var sounds = Object.FindObjectsOfType<Sounds>().Single();
+        var clips = SoundField<AudioClip[]>(sounds, "clips");
+        Assert.IsNotNull(clips);
+        Assert.AreEqual(System.Enum.GetValues(typeof(Sound)).Length, clips.Length);
+        foreach (var sound in (Sound[])System.Enum.GetValues(typeof(Sound)))
+            Assert.AreEqual(sound.ToString(), clips[(int)sound].name);
+        yield break;
+    }
+
+    [UnityTest]
+    public IEnumerator OnlyTheTrackTakesTheFinger()
+    {
+        yield return Click("Settings");
+        yield return new WaitForSeconds(1);
+        foreach (string name in new[] { "Music", "Sounds" })
+        {
+            Transform item = SettingsItem(name).transform;
+            Assert.IsNull(SliderUnder(item.Find("Label")), "touching the word must not change the volume");
+            Assert.AreEqual(item.GetComponent<Slider>(), SliderUnder(item.Find("Touch")));
+        }
+    }
+
+    // Which slider a finger in the middle of `place` would move.
+    static Slider SliderUnder(Transform place)
+    {
+        var rect = (RectTransform)place;
+        float width = place.TryGetComponent(out TMP_Text text) ? text.preferredWidth : rect.rect.width;
+        var finger = new PointerEventData(EventSystem.current)
+        {
+            position = rect.TransformPoint(new Vector2(rect.rect.xMin + width / 2, rect.rect.center.y))
+        };
+        var hits = new System.Collections.Generic.List<RaycastResult>();
+        EventSystem.current.RaycastAll(finger, hits);
+        Assert.IsNotEmpty(hits);
+        return hits[0].gameObject.GetComponentInParent<Slider>();
+    }
+
+    static GameObject SettingsItem(string name) => GameObject.Find("UI/Settings/Safe area/Menu/" + name);
+
+    static TMP_Text ResetLabel => SettingsItem("Reset progress").GetComponentInChildren<TMP_Text>();
+
+    static T SoundField<T>(Sounds sounds, string name) =>
+        (T)typeof(Sounds).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(sounds);
 
     [UnityTest]
     public IEnumerator SinkingTheLastShapeCompletesTheLevel()
