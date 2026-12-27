@@ -16,6 +16,7 @@ public class Game : MonoBehaviour
     [SerializeField] GameObject pause;
     [SerializeField] GameObject win;
     [SerializeField] GameObject settings;
+    [SerializeField] GameObject outfit;
     [SerializeField] TMP_Text nextLabel;
     [Tooltip("One for every key the guy can carry.")]
     [SerializeField] GameObject[] keySlots;
@@ -49,7 +50,7 @@ public class Game : MonoBehaviour
 
     void Show(GameObject screen)
     {
-        foreach (var s in new[] { home, hud, pause, win, settings }) s.SetActive(s == screen);
+        foreach (var s in new[] { home, hud, pause, win, settings, outfit }) s.SetActive(s == screen);
         board.enabled = screen == hud && !board.Solved;
     }
 
@@ -95,6 +96,7 @@ public class Game : MonoBehaviour
         if (hud.activeSelf) Pause();
         else if (pause.activeSelf) Play();
         else if (settings.activeSelf) CloseSettings();
+        else if (outfit.activeSelf) CloseOutfit();
     }
 
     // Called by the buttons in the scene.
@@ -111,6 +113,15 @@ public class Game : MonoBehaviour
     }
 
     public void CloseSettings() => Show(settingsFrom);
+
+    public void OpenOutfit() => Show(outfit);
+
+    public void CloseOutfit()
+    {
+        // The board was built before the outfit was picked.
+        foreach (var worn in board.GetComponentsInChildren<Outfit>(true)) worn.WearSaved();
+        Show(home);
+    }
 
     public void ResetProgress()
     {

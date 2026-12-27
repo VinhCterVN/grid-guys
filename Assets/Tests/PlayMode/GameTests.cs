@@ -13,20 +13,20 @@ using UnityEngine.UI;
 public class GameTests
 {
     static readonly Vector2 Start = new Vector2(-1, 3), Hole = new Vector2(1, 3);   // in the small maps below
+    const string FriendMap = ". @ .\n # .\n. n f\n o .\n. . .";
+    static readonly string[] OutfitKeys = { "Outfit face", "Outfit shirt", "Outfit legs" };
+    static readonly string[] IntKeys = new[] { "Level" }.Concat(OutfitKeys).ToArray();
+    static readonly string[] FloatKeys = { "Music volume", "Sound volume" };
 
     Board board;
-    int? savedLevel;
-    float? savedMusic, savedEffects;
+    int?[] savedInts;
+    float?[] savedFloats;
 
     [UnitySetUp]
     public IEnumerator OpenHomeScreen()
     {
-        savedLevel = PlayerPrefs.HasKey("Level") ? PlayerPrefs.GetInt("Level") : (int?)null;
-        savedMusic = PlayerPrefs.HasKey("Music volume") ? PlayerPrefs.GetFloat("Music volume") : (float?)null;
-        savedEffects = PlayerPrefs.HasKey("Sound volume") ? PlayerPrefs.GetFloat("Sound volume") : (float?)null;
-        PlayerPrefs.DeleteKey("Level");
-        PlayerPrefs.DeleteKey("Music volume");
-        PlayerPrefs.DeleteKey("Sound volume");
+        savedInts = SaveAndClear<int>(IntKeys, PlayerPrefs.GetInt);
+        savedFloats = SaveAndClear<float>(FloatKeys, PlayerPrefs.GetFloat);
 
         yield return SceneManager.LoadSceneAsync("Game");
         yield return null;
@@ -43,16 +43,32 @@ public class GameTests
     [UnityTearDown]
     public IEnumerator RestorePreferences()
     {
-        if (savedLevel.HasValue) PlayerPrefs.SetInt("Level", savedLevel.Value);
-        else PlayerPrefs.DeleteKey("Level");
-        if (savedMusic.HasValue) PlayerPrefs.SetFloat("Music volume", savedMusic.Value);
-        else PlayerPrefs.DeleteKey("Music volume");
-        if (savedEffects.HasValue) PlayerPrefs.SetFloat("Sound volume", savedEffects.Value);
-        else PlayerPrefs.DeleteKey("Sound volume");
+        Restore(IntKeys, savedInts, PlayerPrefs.SetInt);
+        Restore(FloatKeys, savedFloats, PlayerPrefs.SetFloat);
         PlayerPrefs.Save();
 
         foreach (var sounds in Object.FindObjectsOfType<Sounds>()) Object.Destroy(sounds.gameObject);
         yield return null;
+    }
+
+    static T?[] SaveAndClear<T>(string[] keys, System.Func<string, T> read) where T : struct
+    {
+        var saved = new T?[keys.Length];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            if (PlayerPrefs.HasKey(keys[i])) saved[i] = read(keys[i]);
+            PlayerPrefs.DeleteKey(keys[i]);
+        }
+        return saved;
+    }
+
+    static void Restore<T>(string[] keys, T?[] saved, System.Action<string, T> write) where T : struct
+    {
+        for (int i = 0; i < keys.Length; i++)
+        {
+            if (saved[i].HasValue) write(keys[i], saved[i].Value);
+            else PlayerPrefs.DeleteKey(keys[i]);
+        }
     }
 
     [UnityTest]
@@ -130,6 +146,198 @@ public class GameTests
         yield return Click("Resume");
         Assert.IsTrue(Screen("Hud"));
         Assert.IsTrue(board.enabled);
+    }
+
+    [UnityTest]
+    public IEnumerator OutfitIsWornInTheLevelAndKept()
+    {
+        yield return Click("Outfit");
+        yield return Click("Face next");
+        yield return Click("Shirt next");
+        yield return Click("Shirt next");
+        yield return Click("Legs previous");
+        yield return Click("Continue");
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+
+        board = Object.FindObjectOfType<Board>();
+        yield return PlayMap(FriendMap);
+        var groups = OutfitGroups(Object.FindObjectOfType<Guy>());
+        AssertOutfit(groups, 1, 2, groups[2].childCount - 1, groups[3].childCount - 1);
+    }
+
+    static readonly int[] HiddenAndVisible = { 0, 1 };   // in the first level the guy only appears later
+
+    [UnityTest]
+    public IEnumerator GuyAlreadyOnTheBoardChangesToo([ValueSource(nameof(HiddenAndVisible))] int level)
+    {
+        PlayerPrefs.SetInt("Level", level);   // the board is built before Home shows
+        yield return SceneManager.LoadSceneAsync("Game");
+        yield return null;
+        yield return Click("Outfit");
+        yield return Click("Face next");
+        yield return Click("Shirt previous");
+        yield return Click("Legs next");
+        yield return Click("Continue");
+        yield return Click("Play");
+        var guy = Object.FindObjectOfType<Board>().GetComponentInChildren<Guy>(true);
+        Assert.AreEqual(level == 1, guy.gameObject.activeSelf);
+        AssertOutfit(OutfitGroups(guy), 1, 4, 1, 1);
+    }
+
+    [UnityTest]
+    public IEnumerator OutfitArrowsWrapAround()
+    {
+        yield return Click("Outfit");
+        var groups = OutfitGroups(PreviewGuy());
+        string[] parts = { "Face", "Shirt", "Legs" };
+        var choices = new int[parts.Length];
+        AssertOutfit(groups, 0, 0, 0, 0);
+        for (int part = 0; part < parts.Length; part++)
+        {
+            int count = groups[part].childCount;
+            for (int i = 1; i <= count; i++)
+            {
+                yield return Click(parts[part] + " next");
+                choices[part] = i % count;
+                AssertOutfit(groups, choices[0], choices[1], choices[2], choices[2]);
+            }
+
+            yield return Click(parts[part] + " previous");
+            choices[part] = count - 1;
+            AssertOutfit(groups, choices[0], choices[1], choices[2], choices[2]);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator OutfitScreenReturnsHome()
+    {
+        yield return Click("Outfit");
+        Assert.IsTrue(Screen("Outfit"));
+        Assert.IsFalse(Screen("Home"));
+        Assert.IsFalse(board.enabled);
+        var stage = GameObject.Find("Outfit stage");
+        Assert.IsNotNull(stage);
+        Assert.IsTrue(stage.activeInHierarchy);
+        var guy = PreviewGuy();
+        Assert.AreEqual(Vector3.one, guy.transform.localScale);
+
+        yield return Click("Face next");
+        bool bounced = false;
+        for (float t = 0; t < 1; t += Time.unscaledDeltaTime)
+        {
+            bounced |= guy.transform.localScale != Vector3.one;
+            yield return null;
+        }
+        Assert.IsTrue(bounced);
+        Assert.AreEqual(Vector3.one, guy.transform.localScale);
+
+        yield return Click("Continue");
+        Assert.IsTrue(Screen("Home"));
+        Assert.IsFalse(Screen("Outfit"));
+        Assert.IsFalse(stage.activeSelf);
+        Assert.IsNull(Object.FindObjectOfType<Guy>());
+    }
+
+    [UnityTest]
+    public IEnumerator SavedOutfitBeyondTheChoicesFallsBack()
+    {
+        PlayerPrefs.SetInt("Outfit face", 999);
+        PlayerPrefs.SetInt("Outfit shirt", -1);
+        PlayerPrefs.SetInt("Outfit legs", 999);
+        yield return Click("Outfit");
+        AssertOutfit(OutfitGroups(PreviewGuy()), 0, 0, 0, 0);
+        LogAssert.NoUnexpectedReceived();
+    }
+
+    [UnityTest]
+    public IEnumerator ResetProgressKeepsTheOutfit()
+    {
+        yield return Click("Outfit");
+        yield return Click("Face next");
+        yield return Click("Shirt next");
+        yield return Click("Legs next");
+        yield return Click("Continue");
+        PlayerPrefs.SetInt("Level", 1);
+
+        yield return Click("Settings");
+        yield return Click("Reset progress");
+        yield return Click("Reset progress");
+        Assert.IsFalse(PlayerPrefs.HasKey("Level"));
+        foreach (string key in OutfitKeys) Assert.AreEqual(1, PlayerPrefs.GetInt(key));
+        yield return Click("Outfit");
+        AssertOutfit(OutfitGroups(PreviewGuy()), 1, 1, 1, 1);
+    }
+
+    [UnityTest]
+    public IEnumerator ArrowIsHighlightedWhileTouched()
+    {
+        yield return Click("Outfit");
+        var arrow = GameObject.Find("UI/Outfit/Safe area/Shirt next");
+        Assert.IsNotNull(arrow);
+        var graphic = arrow.GetComponent<Graphic>();
+        var finger = new PointerEventData(EventSystem.current);
+
+        Assert.AreEqual(Palette.Current[PaletteColor.Shape], graphic.color);
+        ExecuteEvents.Execute(arrow, finger, ExecuteEvents.pointerDownHandler);
+        Assert.AreEqual(Palette.Current[PaletteColor.Main], graphic.color);
+        Assert.AreEqual(Vector3.one * 1.15f, arrow.transform.localScale);
+        ExecuteEvents.Execute(arrow, finger, ExecuteEvents.pointerUpHandler);
+        Assert.AreEqual(Palette.Current[PaletteColor.Shape], graphic.color);
+        Assert.AreEqual(Vector3.one, arrow.transform.localScale);
+
+        ExecuteEvents.Execute(arrow, finger, ExecuteEvents.pointerDownHandler);
+        ExecuteEvents.Execute(arrow, finger, ExecuteEvents.pointerExitHandler);
+        Assert.AreEqual(Palette.Current[PaletteColor.Shape], graphic.color);
+    }
+
+    [UnityTest]
+    public IEnumerator EveryPartHasFiveChoices()
+    {
+        yield return Click("Outfit");
+        foreach (var group in OutfitGroups(PreviewGuy()))
+        {
+            Assert.AreEqual(5, group.childCount, group.name);
+            foreach (Transform choice in group)
+            {
+                var meshes = choice.GetComponentsInChildren<MeshFilter>(true);
+                Assert.IsNotEmpty(meshes, choice.name);
+                foreach (var mesh in meshes)
+                {
+                    Assert.IsTrue(mesh.sharedMesh != null, choice.name);
+                    var renderer = mesh.GetComponent<MeshRenderer>();
+                    Assert.IsNotNull(renderer, choice.name);
+                    Assert.IsNotEmpty(renderer.sharedMaterials, choice.name);
+                    foreach (var material in renderer.sharedMaterials)
+                        Assert.IsTrue(material != null, choice.name);
+                }
+            }
+        }
+    }
+
+    static Guy PreviewGuy() => GameObject.Find("Outfit stage").GetComponentInChildren<Guy>();
+
+    static Transform[] OutfitGroups(Guy guy)
+    {
+        Assert.IsNotNull(guy);
+        var groups = new[] { "Body/Faces", "Body/Shirts", "Left leg", "Right leg" };
+        return groups.Select(path =>
+        {
+            var group = guy.transform.Find(path);
+            Assert.IsNotNull(group, path);
+            return group;
+        }).ToArray();
+    }
+
+    static void AssertOutfit(Transform[] groups, params int[] choices)
+    {
+        for (int part = 0; part < groups.Length; part++)
+        {
+            var group = groups[part];
+            Assert.Less(choices[part], group.childCount, group.name);
+            for (int i = 0; i < group.childCount; i++)
+                Assert.AreEqual(i == choices[part], group.GetChild(i).gameObject.activeSelf, group.name + " choice " + i);
+        }
     }
 
     [UnityTest]
@@ -314,7 +522,7 @@ public class GameTests
     [UnityTest]
     public IEnumerator ExitWaitsForTheSadFriend()
     {
-        yield return PlayMap(". @ .\n # .\n. n f\n o .\n. . .");
+        yield return PlayMap(FriendMap);
         var friend = Object.FindObjectOfType<Friend>();
         Assert.IsTrue(friend.Sad);
         Assert.IsNull(Object.FindObjectOfType<Exit>());
