@@ -2,9 +2,9 @@ name: Android APK
 
 # Needs three repository secrets: UNITY_LICENSE (the contents of the .ulf file), UNITY_EMAIL and UNITY_PASSWORD.
 on:
-  workflow_dispatch:   # the button only shows once this file is on main
+  workflow_dispatch:
   push:
-    branches: [feat/android-build-ci]
+    branches: [main]
 
 permissions:
   contents: read
