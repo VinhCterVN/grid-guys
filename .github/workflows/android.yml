@@ -43,7 +43,9 @@ jobs:
           key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-Android-
 
-      - uses: game-ci/unity-builder@v6
+      # Not v6: that one activates from the licence file alone, which Unity refused ("TimeStamp validation failed").
+      # v4 activates online, with the serial from the file plus the email and password.
+      - uses: game-ci/unity-builder@v4
         with:
           targetPlatform: Android
           androidExportType: androidPackage
