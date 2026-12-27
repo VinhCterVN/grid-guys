@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public enum Sound { Tap, Slide, Sink, Key, Lock, Cheer, Button, Door, Win }
+public enum Sound { Tap, Slide, Sink, Key, Lock, Cheer, Button, Door, Win, Pinwheel, Stone }
 
 // Plays music across scene reloads and plays effects at the saved volume.
 public class Sounds : MonoBehaviour

@@ -94,7 +94,7 @@ public class GameTests
         yield return null;
 
         Assert.IsTrue(Screen("Home"));
-        Assert.AreEqual("Level 8", Object.FindObjectOfType<Board>().View.Level.name);
+        Assert.AreEqual("Level 13", Object.FindObjectOfType<Board>().View.Level.name);
     }
 
     [UnityTest]
@@ -577,27 +577,141 @@ public class GameTests
     }
 
     [UnityTest]
-    public IEnumerator TilesAreRoundOnlyBetweenCells()
+    public IEnumerator LaneStaysRoundUntilItStops()
     {
         yield return PlayMap(". B .\n . .\n. . b\n . .\n. . .");
-        Transform tile = board.transform.Find("Tiles").Cast<Transform>().Single(t => (Vector2)t.position == Start);
+        Transform tile = TileOn(Start);
         board.Press(Start);
-        for (int i = 1; i <= 10; i++) board.Drag(Start + Vector2.right * i / 20f);
-        Assert.Greater(Look(tile).x, 0.9f);
+        for (int i = 1; i <= 20; i++) board.Drag(Start + Vector2.right * i / 20f);
+        Assert.Less(Vector2.Distance(tile.position, Start + Vector2.right), 0.01f);
+        Assert.Greater(Look(tile).x, 0.9f, "still round, although it is on a cell");
         Assert.AreEqual(1, Look(tile).y);
-        Assert.IsTrue(board.transform.Find("Tile outline").gameObject.activeSelf, "the held tile should be marked");
+        Assert.AreEqual(Vector4.zero, Look(tile, "_Press"), "there is room on a straight lane");
+        Assert.IsTrue(Outline, "the held tile should be marked");
 
         board.Release();
         yield return new WaitForSeconds(1);
         Assert.AreEqual(Vector4.zero, Look(tile));
-        Assert.IsFalse(board.transform.Find("Tile outline").gameObject.activeSelf);
+        Assert.IsFalse(Outline);
     }
 
-    static Vector4 Look(Transform tile)
+    [UnityTest]
+    public IEnumerator TilesPressAgainstEachOtherInACorner()
+    {
+        yield return PlayMap(". . . .\n . # .\n. . . B\n . . .\nb . . .");
+        var below = new Vector2(0, 1);   // the next tile has to turn at the wall
+        board.Press(below);
+        for (int i = 1; i <= 10; i++) board.Drag(below + Vector2.up * i / 20f);
+        var tiles = board.transform.Find("Tiles").Cast<Transform>().ToArray();
+        Vector4 pressed = tiles.Select(t => Look(t, "_Press")).First(p => p != Vector4.zero);
+        float room = Mathf.Max(((Vector2)pressed).magnitude, new Vector2(pressed.z, pressed.w).magnitude);
+        Assert.Greater(room, 0.25f);
+        Assert.Less(room, 0.465f, "less than half a tile");
+
+        board.Release();
+        yield return new WaitForSeconds(1);
+        Assert.IsTrue(tiles.All(t => Look(t, "_Press") == Vector4.zero));
+    }
+
+    bool Outline => board.transform.Find("Tile outline").gameObject.activeSelf;
+
+    Transform TileOn(Vector2 cell) => board.transform.Find("Tiles").Cast<Transform>().Single(t => Vector2.Distance(t.position, cell) < 0.01f);
+
+    static Vector4 Look(Transform tile, string property = "_Slide")
     {
         var look = new MaterialPropertyBlock();
         tile.GetComponent<Renderer>().GetPropertyBlock(look);
-        return look.GetVector("_Slide");
+        return look.GetVector(property);
+    }
+
+    [UnityTest]
+    public IEnumerator WindingThePinwheelDownRaisesTheStone()
+    {
+        yield return PlayMap(". . . .\n . n .\n. o . .\n . . .\n. . P .\n . . .\n. S . .\n @ . .\n. . . .");
+        Vector2 stone = Cell<Key>(), lane = Cell<Pinwheel>() + Vector2.right;
+        var key = Object.FindObjectOfType<Key>();
+        Assert.IsFalse(Raised(stone));
+
+        yield return Slide(lane, lane + Vector2.down * 2);
+        Assert.AreEqual(1, Object.FindObjectOfType<Pinwheel>().Height, 0.001f);
+        yield return Slide(lane + Vector2.down * 2, lane + Vector2.down * 3);
+        Assert.AreEqual(0, Object.FindObjectOfType<Pinwheel>().Height, 0.001f);
+        Assert.IsTrue(Raised(stone));
+        Assert.Less(key.transform.position.z, -0.5f, "the key goes up with it");
+        Assert.IsFalse(key.Near);
+        board.Tap(stone);
+        Assert.AreEqual(0, board.Keys, "out of reach");
+
+        yield return Slide(lane + Vector2.down * 3, lane + Vector2.up);
+        Assert.AreEqual(3, Object.FindObjectOfType<Pinwheel>().Height, 0.001f, "it stops at the top, the lane does not");
+        Assert.IsFalse(Raised(stone));
+        Assert.AreEqual(0, key.transform.position.z, 0.001f);
+        Assert.IsTrue(key.Near);
+        board.Tap(stone);
+        Assert.AreEqual(1, board.Keys);
+    }
+
+    [UnityTest]
+    public IEnumerator GateIsOpenOnlyWhileTheGhostStandsOnTheButton()
+    {
+        yield return PlayMap(". . . .\n . n .\n. o . .\n . g .\n. . . .\n . * .\n. k & .\n . . .\n. @ . .");
+        Vector2 gate = Cell<Stone>(), button = Cell<FloorButton>(), ghost = Cell<Ghost>();
+        Assert.IsTrue(Raised(gate));
+
+        yield return Slide(ghost, button);
+        Assert.IsTrue(Object.FindObjectOfType<FloorButton>().Pressed);
+        Assert.IsFalse(Raised(gate));
+        Assert.IsFalse(Object.FindObjectOfType<Key>().Near, "ghosts have no use for keys");
+
+        yield return Slide(button, ghost);
+        Assert.IsFalse(Object.FindObjectOfType<FloorButton>().Pressed);
+        Assert.IsTrue(Raised(gate));
+
+        // Down and up again before the stone has arrived.
+        Swipe(ghost, button);
+        yield return new WaitForSeconds(0.3f);
+        Swipe(button, ghost);
+        yield return new WaitForSeconds(1.2f);
+        Assert.IsTrue(Raised(gate));
+    }
+
+    // Up in the air, and nothing there that can be dragged.
+    bool Raised(Vector2 cell)
+    {
+        board.Press(cell);
+        bool closed = !Outline;
+        board.Release();
+        Assert.AreEqual(closed, TileOn(cell).position.z < -0.5f, "looks open but is not, or the other way round");
+        Assert.AreEqual(closed, !TileOn(cell).GetComponent<Renderer>().enabled);
+        return closed;
+    }
+
+    [UnityTest]
+    public IEnumerator GlassShowsOnlyInLevelsWithAGhost()
+    {
+        float[] keyAt = new float[2];
+        for (int level = 8; level <= 9; level++)
+        {
+            PlayerPrefs.SetInt("Level", level);
+            yield return SceneManager.LoadSceneAsync("Game");
+            yield return null;
+            yield return Click("Play");
+            Assert.AreEqual(level == 9, Object.FindObjectOfType<Ghost>() != null);
+            Assert.AreEqual(level == 9, Screen("Hud/Safe area/Glass"));
+            keyAt[level - 8] = GameObject.Find("UI/Hud/Safe area/Keys").transform.GetChild(0).localPosition.x;
+            yield return Click("Pause");
+            yield return Click("Go home");
+        }
+        Assert.Less(keyAt[1], keyAt[0] - 100, "the keys make room");
+    }
+
+    [UnityTest]
+    public IEnumerator GhostWearsTheGuysOutfit()
+    {
+        PlayerPrefs.SetInt("Outfit shirt", 2);
+        yield return PlayMap(". n .\n o .\n. g .\n @ &\n. . *");
+        Transform shirts = Object.FindObjectOfType<Ghost>().transform.Find("Body/Shirts");
+        for (int i = 0; i < shirts.childCount; i++) Assert.AreEqual(i == 2, shirts.GetChild(i).gameObject.activeSelf);
     }
 
     [UnityTest]
@@ -682,7 +796,8 @@ public class GameTests
         board.Release();
     }
 
-    static bool Screen(string name) => GameObject.Find("UI/" + name) != null;
+    // Find can also return a switched off object when the path is deep.
+    static bool Screen(string name) => GameObject.Find("UI/" + name) is { activeInHierarchy: true };
 
     static IEnumerator Click(string name)
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -10,9 +11,14 @@ public abstract class SlidingGrid : MonoBehaviour
     public float settleTime = 0.08f;
 
     [Header("Look while sliding")]
-    [Tooltip("How round a tile is on its way from one cell (0) to the next (1).")]
-    [SerializeField] AnimationCurve roundness = new AnimationCurve(
-        new Keyframe(0, 0, 3.4f, 3.4f), new Keyframe(0.5f, 1, 0, 0), new Keyframe(1, 0, -3.4f, -3.4f));
+    [Tooltip("Seconds until the tiles of a lane are circles.")]
+    [SerializeField] float roundTime = 0.08f;
+    [Tooltip("Between two tiles that press against each other in a corner, in cells.")]
+    [SerializeField] float gap = 0.07f;
+    [SerializeField] float snapTime = 0.24f;
+    [Tooltip("How round the tiles are once they have stopped: from circles to diamonds, a little too far and back.")]
+    [SerializeField] AnimationCurve snapBack = new AnimationCurve(
+        new Keyframe(0, 1, 0, 0), new Keyframe(0.5f, -0.14f, 0, 0), new Keyframe(0.78f, 0.04f, 0, 0), new Keyframe(1, 0, 0, 0));
     [Tooltip("Outline on the touched tile.")]
     [SerializeField] Transform mark;
     [Tooltip("Thick part of the outline, on the side the tile moves to.")]
@@ -20,18 +26,21 @@ public abstract class SlidingGrid : MonoBehaviour
 
     const float dragStart = 0.12f;   // cells a finger moves before it counts as a drag
 
-    static readonly int Slide = Shader.PropertyToID("_Slide");
+    static readonly int Slide = Shader.PropertyToID("_Slide"), Pressed = Shader.PropertyToID("_Press");
     MaterialPropertyBlock look;
 
     protected readonly Dictionary<Vector2Int, Transform> tiles = new Dictionary<Vector2Int, Transform>();
     protected readonly HashSet<Vector2Int> walls = new HashSet<Vector2Int>();
-    Transform ghost, ghostOf;        // copy of the tile that is leaving at one end, entering at the other
+    Transform twin, twinOf;          // copy of the tile that is leaving at one end, entering at the other
 
     List<Vector2Int> path;           // cells that move together; null until the drag direction is known
     bool closed, dragging, settling;
     bool still;                      // the finger has not moved since it landed: a tap so far
     int held;                        // index in path of the touched cell
     float offset, velocity, settleVelocity, target;
+    float round;                     // 0 = the lane's tiles are diamonds, 1 = circles
+    Coroutine snapping;
+    List<Transform> snapped = new List<Transform>();
     Vector2Int startCell;
     Vector2 pressPos, lastPos;
 
@@ -107,8 +116,10 @@ public abstract class SlidingGrid : MonoBehaviour
             : new Vector2Int(0, delta.y > 0 ? 1 : -1);
         path = SlidePath.Build(Kind, startCell, dir, out closed, out held);
         offset = velocity = 0;
-        if (path == null) pressPos = lastPos = pointer;   // blocked that way: let the player try another direction
-        else Sounds.Play(Sound.Slide);
+        if (path == null) { pressPos = lastPos = pointer; return; }   // blocked that way: let the player try another direction
+        FinishSnap();
+        round = 0;
+        Sounds.Play(Sound.Slide);
     }
 
     char Kind(Vector2Int cell) =>
@@ -117,46 +128,78 @@ public abstract class SlidingGrid : MonoBehaviour
     void Draw()
     {
         int n = path.Count;
-        bool ghostUsed = false;
+        round = Mathf.MoveTowards(round, 1, Time.deltaTime / roundTime);
+        bool twinUsed = false;
         for (int i = 0; i < n; i++)
         {
             Transform tile = tiles[path[i]];
-            float p = Mathf.Repeat(i + offset, n);
-            int a = Mathf.Min((int)p, n - 1);
-            float f = p - a;
-            tile.localScale = Vector3.one;
-            Look(tile, roundness.Evaluate(f), 1);
+            float p = Mathf.Repeat(i + offset, n), leaving = closed ? 0 : Mathf.Max(0, p - (n - 1));
+            Put(tile, p, 1 - leaving);
 
-            if (closed || a < n - 1)
+            // Open path: the tile leaves at one end while its twin enters at the other.
+            if (leaving < 0.001f) continue;
+            if (twin == null || twinOf != tile)
             {
-                tile.position = Vector2.Lerp(path[a], path[(a + 1) % n], f);
-                continue;
+                if (twin != null) Destroy(twin.gameObject);
+                twin = Instantiate(tile, transform);
+                twinOf = tile;
             }
-
-            // Open path: the tile leaves at one end while its ghost enters at the other.
-            tile.position = path[n - 1] + (Vector2)(path[n - 1] - path[n - 2]) * f;
-            tile.localScale = Vector3.one * (1 - f);
-            if (f < 0.001f) continue;
-            if (ghost == null || ghostOf != tile)
-            {
-                if (ghost != null) Destroy(ghost.gameObject);
-                ghost = Instantiate(tile, transform);
-                ghostOf = tile;
-            }
-            ghost.position = path[0] - (Vector2)(path[1] - path[0]) * (1 - f);
-            ghost.localScale = Vector3.one * f;
-            Look(ghost, roundness.Evaluate(f), 1);
-            ghostUsed = true;
+            Put(twin, p - n, leaving);
+            twinUsed = true;
         }
-        if (!ghostUsed && ghost != null) { Destroy(ghost.gameObject); ghost = null; }
+        if (!twinUsed && twin != null) { Destroy(twin.gameObject); twin = null; }
+        Moved(path, closed, offset);
     }
 
-    // A tile is a rounded diamond on its cell and nearly a circle between two cells.
-    void Look(Transform tile, float round, float held)
+    void Put(Transform tile, float p, float size)
+    {
+        tile.position = At(p);
+        tile.localScale = Vector3.one * size;
+        Vector2 before = Middle(p, p - 1), after = Middle(p, p + 1);
+        Look(tile, round, 1, new Vector4(before.x, before.y, after.x, after.y));
+    }
+
+    // Where a tile is at position p of the path. An open path goes straight on beyond its ends.
+    Vector2 At(float p)
+    {
+        int n = path.Count, a = Mathf.FloorToInt(p);
+        if (!closed) a = Mathf.Clamp(a, 0, n - 2);
+        return Vector2.LerpUnclamped(path[SlidePath.Mod(a, n)], path[SlidePath.Mod(a + 1, n)], p - a);
+    }
+
+    // From a tile to the line where it presses against its neighbour, or zero while there is room for both.
+    Vector2 Middle(float p, float neighbour)
+    {
+        Vector2 way = At(neighbour) - At(p);
+        return way.magnitude < 0.999f ? way.normalized * (way.magnitude - gap) / 2 : Vector2.zero;
+    }
+
+    // A resting tile is a rounded diamond. In a sliding lane it is a circle, flattened by neighbours that come too close.
+    void Look(Transform tile, float round, float held, Vector4 pressed = default)
     {
         look ??= new MaterialPropertyBlock();
         look.SetVector(Slide, new Vector4(round, held));
+        look.SetVector(Pressed, pressed);
         tile.GetComponent<Renderer>().SetPropertyBlock(look);
+    }
+
+    IEnumerator SnapBack()
+    {
+        for (float t = 0; t < 1; t += Time.deltaTime / snapTime)
+        {
+            float r = snapBack.Evaluate(t);
+            foreach (var tile in snapped) Look(tile, r, Mathf.Clamp01(r));
+            yield return null;
+        }
+        FinishSnap();
+    }
+
+    void FinishSnap()
+    {
+        if (snapping != null) StopCoroutine(snapping);
+        snapping = null;
+        foreach (var tile in snapped) Look(tile, 0, 0);
+        snapped.Clear();
     }
 
     void ShowMark(Transform tile, float moved)
@@ -182,7 +225,8 @@ public abstract class SlidingGrid : MonoBehaviour
         // Only now does the grid data change: every tile moves a whole number of cells.
         int n = path.Count, shift = Mathf.RoundToInt(target);
         var old = path.ConvertAll(c => tiles[c]);
-        foreach (var tile in old) Look(tile, 0, 0);
+        snapped = old;
+        snapping = StartCoroutine(SnapBack());
         for (int i = 0; i < n; i++) tiles[path[SlidePath.Mod(i + shift, n)]] = old[i];
         path = null;
         settling = false;
@@ -191,6 +235,9 @@ public abstract class SlidingGrid : MonoBehaviour
 
     // The finger came and went without dragging. `pointer` is on the floor, in cells, and may be off the board.
     public virtual void Tap(Vector2 pointer) { }
+
+    // While a lane slides, `offset` cells from where it was.
+    protected virtual void Moved(List<Vector2Int> path, bool closed, float offset) { }
 
     // A slide has ended and every tile is on a cell.
     protected virtual void Settled() { }
@@ -316,6 +363,18 @@ public static class SlidePath
         return path[(a + 1) % n] - path[a];
     }
 
+    // How a path turns a wheel standing in `hub` when it slides forward: 1 counterclockwise, -1 clockwise, 0 not at all.
+    public static int Spin(IReadOnlyList<Vector2Int> path, bool closed, Vector2Int hub)
+    {
+        int sum = 0;
+        for (int i = closed ? 0 : 1; i < path.Count; i++)
+        {
+            Vector2Int from = path[Mod(i - 1, path.Count)] - hub, to = path[i] - hub;
+            if (from.sqrMagnitude == 1 || to.sqrMagnitude == 1) sum += from.x * to.y - from.y * to.x;
+        }
+        return Math.Sign(sum);
+    }
+
     // The level recorded in gameplay.mp4, as far as it is visible. x = 0..9, y = 0 (bottom) .. 10.
     public const string VideoLevel =
         "#######.##\n" +
@@ -354,6 +413,21 @@ public static class SlidePath
         Expect("plain row", "...\n...\n...", 1, 2, right, "0,2 2,2 3");
         Expect("closed ring", "######\n#....#\n#.##.#\n#....#\n######", 2, 3, right, "2,3 1,3 10", true);
         Expect("single tile", "###\n#.#\n###", 1, 1, right, "");
+
+        // Lanes next to a wheel in (0,0): right of it going up, left of it going up, around it, on both sides the same way, too far away.
+        ExpectSpin(1, false, 1, -1, 1, 0, 1, 1);
+        ExpectSpin(-1, false, -1, -1, -1, 0, -1, 1);
+        ExpectSpin(1, true, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -1, -1, 0, -1);
+        ExpectSpin(0, false, 1, -1, 1, 0, 1, 1, 1, 2, 0, 2, 0, 3, -1, 3, -2, 3, -2, 2, -2, 1, -2, 0, -2, -1, -1, -1, -1, 0, -1, 1);
+        ExpectSpin(0, false, 2, -1, 2, 0, 2, 1);
+    }
+
+    static void ExpectSpin(int want, bool closed, params int[] xy)
+    {
+        var path = new List<Vector2Int>();
+        for (int i = 0; i < xy.Length; i += 2) path.Add(new Vector2Int(xy[i], xy[i + 1]));
+        int got = Spin(path, closed, Vector2Int.zero);
+        if (got != want) throw new Exception($"spin: wanted {want}, got {got}");
     }
 
     static string Raise(string map, int x, int y)

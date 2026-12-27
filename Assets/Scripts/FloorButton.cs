@@ -1,7 +1,7 @@
 using System.Collections;
 using UnityEngine;
 
-// Lies on the floor while the tiles slide under it. The guy presses it by stopping on it, once and for all.
+// Lies on the floor while the tiles slide under it. The guy or the ghost presses it by stopping on it.
 public class FloorButton : MonoBehaviour
 {
     [SerializeField] Transform cap;
@@ -15,11 +15,24 @@ public class FloorButton : MonoBehaviour
     public IEnumerator Press()
     {
         Pressed = true;
-        for (float t = 0; t < 1; t += Time.deltaTime / pressTime)
+        for (float t = 0; t < 1 && Pressed; t += Time.deltaTime / pressTime)
         {
             cap.localPosition = Vector3.forward * pressDepth.Evaluate(t);
             yield return null;
         }
-        cap.localPosition = Vector3.forward * pressDepth.Evaluate(1);
+        if (Pressed) cap.localPosition = Vector3.forward * pressDepth.Evaluate(1);
+    }
+
+    // Only where a gate needs it to be held down.
+    public IEnumerator Release()
+    {
+        Pressed = false;
+        Vector3 down = cap.localPosition;
+        for (float t = 0; t < 1 && !Pressed; t += Time.deltaTime / pressTime)
+        {
+            cap.localPosition = Vector3.Lerp(down, Vector3.zero, t);
+            yield return null;
+        }
+        if (!Pressed) cap.localPosition = Vector3.zero;
     }
 }

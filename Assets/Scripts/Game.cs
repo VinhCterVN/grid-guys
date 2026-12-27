@@ -20,6 +20,10 @@ public class Game : MonoBehaviour
     [SerializeField] TMP_Text nextLabel;
     [Tooltip("One for every key the guy can carry.")]
     [SerializeField] GameObject[] keySlots;
+    [Tooltip("Shows that there is a ghost in the level.")]
+    [SerializeField] GameObject glass;
+    [Tooltip("How far the keys move to make room for the glass.")]
+    [SerializeField] float glassRoom = 150;
 
     [Header("Fade before level complete")]
     [SerializeField] Graphic fade;
@@ -44,6 +48,8 @@ public class Game : MonoBehaviour
         board.Won += () => StartCoroutine(Win());
         board.KeysChanged += ShowKeys;
         ShowKeys(0);
+        glass.SetActive(levels[current].HasGhost);
+        if (glass.activeSelf) foreach (var slot in keySlots) slot.transform.localPosition += Vector3.left * glassRoom;
         board.Build(levels[current]);
         Show(playing ? hud : home);
     }

@@ -15,6 +15,8 @@ Shader "Grid Guys/Grain"
         [Toggle] _ZWrite ("Z write", Float) = 1
         _HeldTint ("Main colour in a sliding tile", Range(0,1)) = 0.19
         [HideInInspector] _Slide ("Set by SlidingGrid: roundness, held", Vector) = (0,0,0,0)
+        [HideInInspector] _Press ("Set by SlidingGrid: to the lines where two neighbours press", Vector) = (0,0,0,0)
+        [HideInInspector] _Fade ("Set by Ghost: how much of it is missing", Float) = 0
     }
     SubShader
     {
@@ -37,6 +39,8 @@ Shader "Grid Guys/Grain"
             half _Speck, _Depth, _Side, _Clip, _HeldTint;
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _Slide)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _Press)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Fade)
             UNITY_INSTANCING_BUFFER_END(Props)
             float4 _BoardFrame;   // half width, half height, seen from the camera
 
@@ -56,14 +60,27 @@ Shader "Grid Guys/Grain"
                 half dark : TEXCOORD1;
                 nointerpolation fixed4 lightColor : COLOR0;
                 nointerpolation fixed4 darkColor : COLOR1;
+                half missing : TEXCOORD2;
             };
+
+            // Flat against the line at the end of `to`, and wider along it.
+            float2 Press(float2 p, float2 to)
+            {
+                float room = length(to);
+                if (room < 0.01) return p;
+                float2 way = to / room, along = float2(-way.y, way.x);
+                p += along * dot(p, along) * saturate(0.465 - room) * 0.6;
+                return p - way * max(0, dot(p, way) - room);
+            }
 
             v2f vert(appdata v)
             {
                 v2f o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 float4 slide = UNITY_ACCESS_INSTANCED_PROP(Props, _Slide);
+                float4 press = UNITY_ACCESS_INSTANCED_PROP(Props, _Press);
                 v.vertex.xy = lerp(v.vertex.xy, v.round, slide.x);
+                v.vertex.xy = Press(Press(v.vertex.xy, press.xy), press.zw);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.view = float3(UnityObjectToViewPos(v.vertex).xy, mul(unity_ObjectToWorld, v.vertex).z);
                 half lit = dot(UnityObjectToWorldNormal(v.normal), normalize(float3(0.1, -0.5, -0.85)));
@@ -71,6 +88,8 @@ Shader "Grid Guys/Grain"
                 // Palette 0 is Background, 6 is Main.
                 o.lightColor = lerp(_Palette[(int)_Light], lerp(_Palette[0], _Palette[6], _HeldTint), slide.y);
                 o.darkColor = lerp(_Palette[(int)_Dark], lerp(_Palette[0], _Palette[6], _HeldTint * 2), slide.y);
+                // More of it is missing towards the head.
+                o.missing = UNITY_ACCESS_INSTANCED_PROP(Props, _Fade) * lerp(0.75, 1.15, saturate(-o.view.z / 1.4));
                 return o;
             }
 
@@ -87,6 +106,7 @@ Shader "Grid Guys/Grain"
                 if (_Clip > 0.5 || i.view.z > 0.001) clip(_BoardFrame.xy - abs(i.view.xy));
                 // About 540 grains across the screen, whatever its resolution.
                 float grain = max(1, round(_ScreenParams.x / 540));
+                if (i.missing > 0) clip(Noise(floor(i.pos.xy / grain) + 31) - i.missing);
                 return Noise(floor(i.pos.xy / grain)) < i.dark ? i.darkColor : i.lightColor;
             }
             ENDCG

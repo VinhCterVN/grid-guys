@@ -19,6 +19,9 @@ public class Board : SlidingGrid
     [SerializeField] Friend friendPrefab;
     [SerializeField] FloorButton buttonPrefab;
     [SerializeField] Perch perchPrefab;
+    [SerializeField] Pinwheel pinwheelPrefab;
+    [SerializeField] Stone stonePrefab;
+    [SerializeField] Ghost ghostPrefab;
 
     [Header("Hierarchy")]
     [SerializeField] Transform tileRoot;
@@ -44,6 +47,14 @@ public class Board : SlidingGrid
     FloorButton button;   // null in a level where nothing hangs
     int keys, sadFriends;
 
+    readonly Dictionary<Vector2Int, Stone> stones = new Dictionary<Vector2Int, Stone>();         // follow the pinwheel
+    readonly Dictionary<Vector2Int, Stone> gates = new Dictionary<Vector2Int, Stone>();          // follow the button
+    readonly Dictionary<Vector2Int, Transform> raised = new Dictionary<Vector2Int, Transform>(); // tiles on a stone that is up
+    Pinwheel pinwheel;
+    Vector2Int pinwheelCell;
+    int wound;            // height of the pinwheel before the lane started to slide
+    Ghost ghost;
+
     public BoardView View => GetComponent<BoardView>();
     public int OpenHoles => holes.Count;
     public int Keys => keys;
@@ -59,9 +70,14 @@ public class Board : SlidingGrid
         holes.Clear();
         locks.Clear();
         perches.Clear();
+        stones.Clear();
+        gates.Clear();
+        raised.Clear();
         guy = null;
+        ghost = null;
         exit = null;
         button = null;
+        pinwheel = null;
         keys = sadFriends = 0;
         shapesDone = exitShown = left = false;
         Vector2Int doorCell = default;
@@ -75,6 +91,15 @@ public class Board : SlidingGrid
             {
                 walls.Add(cell);
                 locks[cell] = Place(lockPrefab, cell);
+                continue;
+            }
+            if (pair.Value == LevelConfig.PinwheelUp || pair.Value == LevelConfig.PinwheelDown)
+            {
+                walls.Add(cell);
+                pinwheelCell = cell;
+                pinwheel = Place(pinwheelPrefab, cell);
+                wound = pair.Value == LevelConfig.PinwheelUp ? LevelConfig.PinwheelSteps : 0;
+                pinwheel.SetHeight(wound);
                 continue;
             }
             if (pair.Value == LevelConfig.HungKey || pair.Value == LevelConfig.HungFriend || pair.Value == LevelConfig.HungTile)
@@ -103,7 +128,10 @@ public class Board : SlidingGrid
                 ringCell = cell;
                 exit = Place(exitPrefab, cell);
             }
-            if (pair.Value == LevelConfig.Key) Spawn(keyPrefab, tile);
+            if (pair.Value == LevelConfig.Ghost) ghost = Spawn(ghostPrefab, tile);
+            if (pair.Value == LevelConfig.Key || pair.Value == LevelConfig.KeyStone) Spawn(keyPrefab, tile);
+            if (pair.Value == LevelConfig.Stone || pair.Value == LevelConfig.KeyStone) stones[cell] = Place(stonePrefab, cell);
+            if (pair.Value == LevelConfig.Gate) gates[cell] = Place(stonePrefab, cell);
             if (pair.Value == LevelConfig.Friend)
             {
                 Spawn(friendPrefab, tile);
@@ -119,6 +147,8 @@ public class Board : SlidingGrid
             if (hole != null) holes[cell] = Place(hole, cell);
         }
         shapesDone = holes.Count == 0;
+        foreach (var pair in stones) StartAt(pair.Key, pair.Value, StoneLift);
+        foreach (var pair in gates) StartAt(pair.Key, pair.Value, 1);
 
         if (exit != null)
         {
@@ -174,14 +204,65 @@ public class Board : SlidingGrid
             holes.Remove(cell);
             StartCoroutine(Sink(shape));
         }
-        if (GuyIsOn(buttonCell) && button != null && !button.Pressed) StartCoroutine(PressButton());
+        if (ButtonHeld && !button.Pressed) StartCoroutine(PressButton());
+        if (!ButtonHeld && gates.Count > 0 && button.Pressed) StartCoroutine(button.Release());
+        if (pinwheel != null) wound = Mathf.RoundToInt(pinwheel.Height);
+        foreach (var pair in stones) SetStone(pair.Key, pair.Value, StoneLift);
+        foreach (var pair in gates) SetStone(pair.Key, pair.Value, ButtonHeld ? 0 : 1);
         LookAround();
         TryLeave();
         if (Solved) enabled = false;   // no more input
     }
 
-    bool GuyIsOn(Vector2Int cell) =>
-        guy != null && guy.gameObject.activeSelf && tiles.TryGetValue(cell, out var tile) && guy.transform.parent == tile;
+    protected override void Moved(List<Vector2Int> path, bool closed, float offset)
+    {
+        if (pinwheel == null) return;
+        float height = Mathf.Clamp(wound + offset * SlidePath.Spin(path, closed, pinwheelCell), 0, LevelConfig.PinwheelSteps);
+        if (height == pinwheel.Height) return;   // stones that are still on their way go on
+        if (Mathf.RoundToInt(height) != Mathf.RoundToInt(pinwheel.Height)) Sounds.Play(Sound.Pinwheel);
+        pinwheel.SetHeight(height);
+        foreach (var pair in stones)
+            if (!path.Contains(pair.Key)) pair.Value.Follow(raised.TryGetValue(pair.Key, out var tile) ? tile : tiles[pair.Key], StoneLift);
+    }
+
+    float StoneLift => 1 - pinwheel.Height / LevelConfig.PinwheelSteps;
+
+    void StartAt(Vector2Int cell, Stone stone, float lift)
+    {
+        stone.SetLift(tiles[cell], lift);
+        if (lift > 0) Raise(cell);
+    }
+
+    // The cell closes as soon as its stone goes up, and opens once it is all the way down.
+    void SetStone(Vector2Int cell, Stone stone, float lift)
+    {
+        if (lift > 0 && tiles.ContainsKey(cell)) Raise(cell);
+        if (!raised.TryGetValue(cell, out var tile)) return;
+        stone.MoveTo(tile, lift, () =>
+        {
+            if (lift > 0) return;
+            raised.Remove(cell);
+            walls.Remove(cell);
+            tiles[cell] = tile;
+            LookAround();
+        });
+    }
+
+    void Raise(Vector2Int cell)
+    {
+        var thing = tiles[cell].GetComponentInChildren<Interactable>();
+        if (thing != null) thing.SetNear(false);
+        raised[cell] = tiles[cell];
+        tiles.Remove(cell);
+        walls.Add(cell);
+    }
+
+    bool ButtonHeld => button != null && (GuyIsOn(buttonCell) || IsOn(ghost, buttonCell));
+
+    bool GuyIsOn(Vector2Int cell) => IsOn(guy, cell);
+
+    bool IsOn(Component rider, Vector2Int cell) =>
+        rider != null && rider.gameObject.activeSelf && tiles.TryGetValue(cell, out var tile) && rider.transform.parent == tile;
 
     void TryLeave()
     {

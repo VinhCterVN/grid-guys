@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edfeae80e836c5b4785ffc99448bdce4, type: 3}
+  m_Name: Level 9
+  m_EditorClassIdentifier: 
+  map: "# . . . . .\n # . n . .\n. . o . . .\n . . . . .\n# . . . # #\n # # . # #\n#
+    # s # # #\n # . . # #\n. . . . # #\n . . . . .\n. . . . . .\n . . . # .\n. @
+    . # # .\n . . . # p\n. . . . . ."
+  props:
+  - prefab: {fileID: 244119687067654385, guid: 1672d23348c37374f978547e8bc690e8, type: 3}
+    cell: {x: 0, y: 8}
+    angle: 0
+  - prefab: {fileID: 7285254529507844289, guid: 5515ae59d3cdddf40a93350a0b740ade, type: 3}
+    cell: {x: -4, y: 5}
+    angle: 0
+  - prefab: {fileID: 3709307216642553209, guid: 782d60ea69190584abc67e358924ed60, type: 3}
+    cell: {x: 3, y: 4}
+    angle: 90
+  palette:
+    background: {r: 1, g: 0.93333334, b: 0.85882354, a: 1}
+    grout: {r: 0.34509805, g: 0.64705884, b: 0.54901963, a: 1}
+    tile: {r: 0.9843137, g: 0.8784314, b: 0.76862746, a: 1}
+    tileGrain: {r: 0.91764706, g: 0.77254903, b: 0.60784316, a: 1}
+    ink: {r: 0.3019608, g: 0.23529412, b: 0.3882353, a: 1}
+    shape: {r: 1, g: 0.9647059, b: 0.9019608, a: 1}
+    main: {r: 0.9607843, g: 0.5176471, b: 0.16470589, a: 1}
+    accent: {r: 0.56078434, g: 0.7529412, b: 0.6666667, a: 1}
